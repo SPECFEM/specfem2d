@@ -151,7 +151,7 @@ jobs:
 
     - name: Cache Intel oneapi packages
       id: cache-intel-oneapi
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: /opt/intel/oneapi
         key: install-${{ runner.os }}-all
@@ -286,7 +286,7 @@ jobs:
 
     - name: Cache Intel oneapi packages
       id: cache-intel-oneapi-ifx
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: /opt/intel/oneapi
         key: install-${{ runner.os }}-ifx-all
