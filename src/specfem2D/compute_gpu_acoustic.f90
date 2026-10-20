@@ -67,7 +67,7 @@
   if (.not. GRAVITY) then
     if (nelem_acoustic_surface > 0) then
       !  enforces free surface (zeroes potentials at free surface)
-      call acoustic_enforce_free_surf_cuda(Mesh_pointer,compute_wavefield_1,compute_wavefield_2)
+      call enforce_acoustic_free_surface_cuda(Mesh_pointer,compute_wavefield_1,compute_wavefield_2)
     endif
   endif
 
@@ -189,7 +189,9 @@
 
   ! enforces free surface (zeroes potentials at free surface)
   if (.not. GRAVITY) then
-    call acoustic_enforce_free_surf_cuda(Mesh_pointer,compute_wavefield_1,compute_wavefield_2)
+    if (nelem_acoustic_surface > 0) then
+      call enforce_acoustic_free_surface_cuda(Mesh_pointer,compute_wavefield_1,compute_wavefield_2)
+    endif
   endif
 
   end subroutine compute_forces_viscoacoustic_GPU

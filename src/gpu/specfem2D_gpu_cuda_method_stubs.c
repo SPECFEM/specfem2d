@@ -291,8 +291,8 @@ void FC_FUNC_(compute_stacey_viscoelastic_cuda,
 // src/gpu/enforce_acoustic_free_surface_cuda.cu
 //
 
-void FC_FUNC_(acoustic_enforce_free_surf_cuda,
-              ACOUSTIC_ENFORCE_FREE_SURF_CUDA)(long* Mesh_pointer,int* compute_wavefield_1,int* compute_wavefield_2) {}
+void FC_FUNC_(enforce_acoustic_free_surface_cuda,
+              ENFORCE_ACOUSTIC_FREE_SURFACE_CUDA)(long* Mesh_pointer,int* compute_wavefield_1,int* compute_wavefield_2) {}
 
 
 //

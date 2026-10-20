@@ -421,14 +421,14 @@ __global__ void compute_stacey_elastic_sim3_kernel(int* abs_boundary_ispec,
 // src/gpu/kernels/enforce_free_surface_cuda_kernel.cu
 //
 
-__global__ void enforce_free_surface_cuda_kernel(realw_p potential_acoustic,
-                                                 realw_p potential_dot_acoustic,
-                                                 realw_p potential_dot_dot_acoustic,
-                                                 const int num_free_surface_faces,
-                                                 const int* free_surface_ispec,
-                                                 const int* free_surface_ijk,
-                                                 const int* d_ibool,
-                                                 const int* ispec_is_acoustic) ;
+__global__ void enforce_acoustic_free_surface_cuda_kernel(realw_p potential_acoustic,
+                                                          realw_p potential_dot_acoustic,
+                                                          realw_p potential_dot_dot_acoustic,
+                                                          const int num_free_surface_faces,
+                                                          const int* free_surface_ispec,
+                                                          const int* free_surface_ijk,
+                                                          const int* d_ibool,
+                                                          const int* ispec_is_acoustic) ;
 
 
 //
