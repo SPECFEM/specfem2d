@@ -126,6 +126,8 @@
 
     call bcast_all_singlel(GRAVITY)
     call bcast_all_singledp(GRAVITY_CONST)
+    call bcast_all_singlel(GRAVITY_MODAL_FILTER)
+    call bcast_all_singledp(GRAVITY_FILTER_WEIGHT)
 
     ! sources
     call bcast_all_singlei(NSOURCES)
@@ -451,6 +453,17 @@
     if (err_occurred() /= 0) then
       ! couldn't find entry
       GRAVITY_CONST = STANDARD_GRAVITY          ! default gravitational acceleration
+    endif
+    ! checks if modal filtering on acoustic free surface is specified
+    call read_value_logical_p(GRAVITY_MODAL_FILTER, 'GRAVITY_MODAL_FILTER')
+    if (err_occurred() /= 0) then
+      ! couldn't find entry
+      GRAVITY_MODAL_FILTER = .false.
+    endif
+    call read_value_double_precision_p(GRAVITY_FILTER_WEIGHT, 'GRAVITY_FILTER_WEIGHT')
+    if (err_occurred() /= 0) then
+      ! couldn't find entry
+      GRAVITY_FILTER_WEIGHT = 1.0d0
     endif
   endif
 

@@ -1115,7 +1115,7 @@
                          PML_acoustic_M_gravity
   use constants, only: CPML_X_ONLY,CPML_Z_ONLY,CPML_XZ
 
-  use shared_parameters, only: GRAVITY,GRAVITY_CONST
+  use shared_parameters, only: GRAVITY,GRAVITY_CONST,GRAVITY_MODAL_FILTER
 
   implicit none
 
@@ -1172,7 +1172,7 @@
     if (izmin == izmax) then
       ! horizontal edge (ITOP or IBOTTOM)
       j = izmin
-      do i = 1, NGLLX
+      do i = ixmin, ixmax
         iglob = ibool(i,j,ispec)
 
         xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
@@ -1231,7 +1231,7 @@
     else if (ixmin == ixmax) then
       ! vertical edge (ILEFT or IRIGHT)
       i = ixmin
-      do j = 1, NGLLZ
+      do j = izmin, izmax
         iglob = ibool(i,j,ispec)
 
         xgamma = - xiz(i,j,ispec) * jacobian(i,j,ispec)
@@ -1279,6 +1279,11 @@
     endif
 
   enddo
+
+  ! initializes acoustic gravity modal filter
+  if (GRAVITY_MODAL_FILTER) then
+    call init_acoustic_gravity_modal_filter()
+  endif
 
   end subroutine prepare_mass_matrix_acoustic_gravity
 
