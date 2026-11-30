@@ -320,7 +320,7 @@
   enddo
 
   if (SAVE_FORWARD .and. (NSIGTYPE > 1)) &
-    call stop_the_code('Only one one signal type (seismotype) can be computed when using SAVE_FORWARD')
+    call stop_the_code('Only one signal type (seismotype) can be computed when using SAVE_FORWARD')
 
   if (SAVE_FORWARD .and. seismotypeVec(1) /= 1 .and. seismotypeVec(1) /= 6) then
     ! user warning

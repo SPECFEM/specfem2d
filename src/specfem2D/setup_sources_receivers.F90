@@ -482,7 +482,8 @@
     if (ier /= 0) stop 'Error allocating array source_adjoint'
     source_adjoint(:,:,:) = 0._CUSTOM_REAL
 
-    if (NSIGTYPE > 1) call exit_MPI(myrank,'only one signal can be computed if running an adjoint simulation (e.g. seismotype = 1)')
+    if (NSIGTYPE > 1) &
+      call exit_MPI(myrank,'only one signal can be computed if running an adjoint simulation (e.g. seismotype = 1)')
 
     seismotype_adj = seismotypeVec(1)
 
