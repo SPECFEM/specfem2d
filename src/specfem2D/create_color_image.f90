@@ -70,7 +70,10 @@
   ! make the size of the source and receiver symbols depend on the size of the picture
   ! using a rule of thumb
   thickness_cross = 1
-  if (NX_IMAGE_color > 2000 .or. NZ_IMAGE_color > 2000) then
+  if (NX_IMAGE_color > 6000 .or. NZ_IMAGE_color > 6000) then
+    half_width_cross = 24
+    half_size_square = 18
+  else if (NX_IMAGE_color > 2000 .or. NZ_IMAGE_color > 2000) then
     half_width_cross = 6
     half_size_square = 4
   else if (NX_IMAGE_color <= 100 .or. NZ_IMAGE_color <= 100) then
