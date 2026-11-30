@@ -92,7 +92,12 @@
       call flush_IMAIN()
     endif
 
-    if (imagetype_JPEG >= 1 .and. imagetype_JPEG <= 3) then
+    ! initializes display field
+    vector_field_display(:,:) = 0.d0
+
+    select case(imagetype_JPEG)
+    case (1,2,3)
+      ! displacement: 1=displ_Ux / 2=displ_Uz / 3=displ_norm
       if (i_field == 1 .and. .not. plot_b_wavefield_only) then
         if (myrank == 0 .and. SIMULATION_TYPE == 1 ) then
           write(IMAIN,*) 'drawing scalar image of the forward wavefield displacement...'
@@ -111,8 +116,8 @@
         call compute_vector_whole_medium(b_potential_acoustic,b_displ_elastic,b_displs_poroelastic)
       endif
 
-    else if (imagetype_JPEG >= 4 .and. imagetype_JPEG <= 6) then
-
+    case (4,5,6)
+      ! velocity: 4=veloc_Ux / 5=veloc_Uz / 6=veloc_norm
       if (i_field == 1 .and. .not. plot_b_wavefield_only) then
         if (myrank == 0 .and. SIMULATION_TYPE == 1 ) then
           write(IMAIN,*) 'drawing scalar image of the forward wavefield velocity...'
@@ -131,8 +136,8 @@
         call compute_vector_whole_medium(b_potential_dot_acoustic,b_veloc_elastic,b_velocs_poroelastic)
       endif
 
-    else if (imagetype_JPEG >= 7 .and. imagetype_JPEG <= 9) then
-
+    case (7,8,9)
+      ! acceleration: 7=accel_Ux / 8=accel_Uz / 9=accel_norm
       if (i_field == 1 .and. .not. plot_b_wavefield_only) then
         if (myrank == 0 .and. SIMULATION_TYPE == 1 ) then
           write(IMAIN,*) 'drawing scalar image of the forward wavefield acceleration...'
@@ -151,8 +156,28 @@
         call compute_vector_whole_medium(b_potential_dot_dot_acoustic,b_accel_elastic,b_accels_poroelastic)
       endif
 
-    else if (imagetype_JPEG >= 11 .and. imagetype_JPEG <= 13) then
-      ! allocation for normalized representation in JPEG image
+    case (10)
+      ! pressure
+      if (P_SV) then
+        ! P_SV wavefield
+        if (i_field == 1 .and. .not. plot_b_wavefield_only) then
+          if (myrank == 0 .and. SIMULATION_TYPE == 1 ) then
+            write(IMAIN,*) 'drawing scalar image of the forward wavefield pressure...'
+          else
+            if (myrank == 0) write(IMAIN,*) 'drawing scalar image of the adjoint wavefield pressure...'
+          endif
+          ! todo: for coupled simulations, pressure in the adjoint acoustic wavefield would need to be adapted...
+          call compute_pressure_whole_medium(1)
+        else
+          if (myrank == 0) write(IMAIN,*) 'drawing scalar image of the reconstructed forward wavefield pressure...'
+          call compute_pressure_whole_medium(2)
+        endif
+      else
+        ! SH wavefield
+        call exit_MPI(myrank,'cannot draw pressure field for SH (membrane) waves')
+      endif
+    case (11,12,13)
+      ! displacement * sqrt(density): 11=Ux / 12=Uz / 13=U_norm
       ! for an atmosphere model
       if (myrank == 0) write(IMAIN,*) 'drawing scalar image of part of normalized displacement vector...'
       ! todo: for coupled simulations, displacement in the adjoint acoustic wavefield would need to be adapted...
@@ -170,9 +195,10 @@
         enddo
       enddo
 
-    else if (imagetype_JPEG >= 14 .and. imagetype_JPEG <= 16) then
-      ! allocation for normalized representation in JPEG image
+    case (14,15,16)
+      ! velocity * sqrt(density): 14=Vx / 15=Vz / 16=V_norm
       ! for an atmosphere model
+      if (myrank == 0) write(IMAIN,*) 'drawing scalar image of part of normalized velocity vector...'
       ! todo: for coupled simulations, velocity in the adjoint acoustic wavefield would need to be adapted...
       call compute_vector_whole_medium(potential_dot_acoustic,veloc_elastic,velocs_poroelastic)
 
@@ -188,8 +214,9 @@
         enddo
       enddo
 
-    else if (imagetype_JPEG >= 17 .and. imagetype_JPEG <= 19) then
-    ! added entries for Ex, Ez, E norm
+    case (17,18,19)
+      ! electric field: 17=Ex / 18=Ez / 19=E_norm
+      ! added entries for Ex, Ez, E norm
       if (myrank == 0) write(IMAIN,*) 'drawing scalar image of part of the Electric vector...'
       do ispec = 1,nspec
         do j = 1,NGLLZ
@@ -201,27 +228,10 @@
         enddo
       enddo
 
-    else if (imagetype_JPEG == 10 .and. P_SV) then
-
-      if (i_field == 1 .and. .not. plot_b_wavefield_only) then
-        if (myrank == 0 .and. SIMULATION_TYPE == 1 ) then
-          write(IMAIN,*) 'drawing scalar image of the forward wavefield pressure...'
-        else
-          if (myrank == 0) write(IMAIN,*) 'drawing scalar image of the adjoint wavefield pressure...'
-        endif
-        ! todo: for coupled simulations, pressure in the adjoint acoustic wavefield would need to be adapted...
-        call compute_pressure_whole_medium(1)
-      else
-        if (myrank == 0) write(IMAIN,*) 'drawing scalar image of the reconstructed forward wavefield pressure...'
-        call compute_pressure_whole_medium(2)
-      endif
-
-    else if (imagetype_JPEG == 10 .and. .not. P_SV) then
-      call exit_MPI(myrank,'cannot draw pressure field for SH (membrane) waves')
-
-    else
+    case default
+      print *,'Error: JPEG image type ',imagetype_JPEG,' not recognized'
       call exit_MPI(myrank,'wrong type for JPEG snapshots')
-    endif
+    end select
 
     !! DK DK quick hack to remove the PMLs from JPEG images if needed: set the vector field to zero there
     if (PML_BOUNDARY_CONDITIONS .and. REMOVE_PMLS_FROM_JPEG_IMAGES) then
@@ -255,29 +265,27 @@
       if (P_SV) then
         ! P-SV waves, plot a component of vector, its norm, or else pressure
         if (iglob_image_color(i,j) /= -1) then
-          if (imagetype_JPEG == 1 .or. imagetype_JPEG == 4 .or. imagetype_JPEG == 7 .or. &
-              imagetype_JPEG == 11 .or. imagetype_JPEG == 14 .or. imagetype_JPEG == 17) then
+          select case(imagetype_JPEG)
+          case (1,4,7,11,14,17)
             ! draw the X component of the vector
             image_color_data(i,j) = vector_field_display(1,iglob_image_color(i,j))
 
-          else if (imagetype_JPEG == 2 .or. imagetype_JPEG == 5 .or. imagetype_JPEG == 8 .or. &
-                  imagetype_JPEG == 12 .or. imagetype_JPEG == 15 .or.  imagetype_JPEG == 18) then
+          case (2,5,8,12,15,18)
             ! draw the Z component of the vector
             image_color_data(i,j) = vector_field_display(2,iglob_image_color(i,j))
 
-          else if (imagetype_JPEG == 3 .or. imagetype_JPEG == 6 .or. imagetype_JPEG == 9 .or. &
-                  imagetype_JPEG == 13 .or. imagetype_JPEG == 16 .or.  imagetype_JPEG == 19) then
+          case (3,6,9,13,16,19)
             ! draw the norm of the vector
             image_color_data(i,j) = sqrt(vector_field_display(1,iglob_image_color(i,j))**2  &
                                        + vector_field_display(2,iglob_image_color(i,j))**2)
 
-          else if (imagetype_JPEG == 10) then
+          case (10)
             ! by convention we have stored pressure in the 2. component of the array
             image_color_data(i,j) = vector_field_display(2,iglob_image_color(i,j))
 
-          else
+          case default
             call exit_MPI(myrank,'wrong type for JPEG snapshots')
-          endif
+          end select
         endif
 
       else
@@ -319,30 +327,32 @@
           if (i > NX_IMAGE_color) i = NX_IMAGE_color
           if (j > NZ_IMAGE_color) j = NZ_IMAGE_color
 
-          if (P_SV) then ! P-SV waves, plot a component of vector, its norm, or else pressure
+          if (P_SV) then
+            ! P-SV waves, plot a component of vector, its norm, or else pressure
+            select case(imagetype_JPEG)
+            case (1,4,7,11,14,17)
+              ! draw the X component of the vector
+              data_pixel_send(k) = vector_field_display(1,iglob_image_color(i,j))
 
-            if (imagetype_JPEG == 1 .or. imagetype_JPEG == 4 .or. imagetype_JPEG == 7 .or. &
-                imagetype_JPEG == 11 .or. imagetype_JPEG == 14 .or. imagetype_JPEG == 17) then
-               data_pixel_send(k) = vector_field_display(1,iglob_image_color(i,j))  ! draw the X component of the vector
+            case (2,5,8,12,15,18)
+              ! draw the Z component of the vector
+              data_pixel_send(k) = vector_field_display(2,iglob_image_color(i,j))
 
-            else if (imagetype_JPEG == 2 .or. imagetype_JPEG == 5 .or. imagetype_JPEG == 8 .or. &
-                    imagetype_JPEG == 12 .or. imagetype_JPEG == 15 .or. imagetype_JPEG == 18) then
-               data_pixel_send(k) = vector_field_display(2,iglob_image_color(i,j))  ! draw the Z component of the vector
-
-            else if (imagetype_JPEG == 3 .or. imagetype_JPEG == 6 .or. imagetype_JPEG == 9 .or. &
-                    imagetype_JPEG == 13 .or. imagetype_JPEG == 16 .or. imagetype_JPEG == 19) then
+            case (3,6,9,13,16,19)
+              ! draw the norm of the vector
               data_pixel_send(k) = sqrt(vector_field_display(1,iglob_image_color(i,j))**2 + &
-                                        vector_field_display(2,iglob_image_color(i,j))**2)  ! draw the norm of the vector
+                                        vector_field_display(2,iglob_image_color(i,j))**2)
 
-            else if (imagetype_JPEG == 10) then
+            case (10)
               ! by convention we have stored pressure in the 2. component of the array
               data_pixel_send(k) = vector_field_display(2,iglob_image_color(i,j))
 
-            else
+            case default
               call exit_MPI(myrank,'wrong type for JPEG snapshots')
-            endif
+            end select
 
-          else ! SH (membrane) waves, plot y-component
+          else
+            ! SH (membrane) waves, plot y-component
             if (iglob_image_color(i,j) /= -1) data_pixel_send(k) = vector_field_display(1,iglob_image_color(i,j))
           endif
         enddo
