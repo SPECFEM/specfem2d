@@ -352,7 +352,6 @@ end module my_mpi
 !-------------------------------------------------------------------------------------------------
 !
 
-
   subroutine bcast_all_l(buffer, countval)
 
   use my_mpi
