@@ -175,7 +175,7 @@ specfem2D_OBJECTS = \
 	$O/update_displacement_symplectic.spec.o \
 	$O/compute_kernels.spec.o \
 	$O/write_jpeg_image.cc.o \
-	$O/write_VTK_imageC.cc.o \
+	$O/write_VTI_data.cc.o \
 	$O/attenuation_compute_param.cc.o \
 	$O/write_movie_output.spec.o \
 	$O/write_output_SU.spec.o \

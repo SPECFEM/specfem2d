@@ -8,7 +8,7 @@
 #include <unistd.h>
 #include <string.h>
 
-int FC_FUNC_(write_vtk_imagec,WRITE_VTK_IMAGEC)(
+int FC_FUNC_(write_vti_data,WRITE_VTI_DATA)(
   int *ntframe_f,int *nx_f,int *nz_f,float *dx_f,float *dz_f,int *it_f,float *dt_f, 
   int *nstep_f,float data[*nz_f][*nx_f],char *vtag)
 {

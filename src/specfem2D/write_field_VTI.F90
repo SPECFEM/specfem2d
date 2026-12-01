@@ -363,12 +363,12 @@
     ! creates image
     if (myrank == 0) then
       if(it==it_begin)then
-        call write_vtk_imagec(NTSTEP_BETWEEN_OUTPUT_IMAGES,NX_IMAGE_color,     &
+        call write_VTI_data(NTSTEP_BETWEEN_OUTPUT_IMAGES,NX_IMAGE_color,     &
         NZ_IMAGE_color,real(size_pixel_horizontal,kind=4),                     &
         real(size_pixel_vertical,kind=4),0,real(deltat,kind=4),nstep,          &
         real(0.d0*image_color_data,kind=4),trim(field_name(field_id))//char(0))
       end if
-      call write_vtk_imagec(NTSTEP_BETWEEN_OUTPUT_IMAGES,NX_IMAGE_color,       &
+      call write_VTI_data(NTSTEP_BETWEEN_OUTPUT_IMAGES,NX_IMAGE_color,       &
       NZ_IMAGE_color,real(size_pixel_horizontal,kind=4),                       &
       real(size_pixel_vertical,kind=4),it,real(deltat,kind=4),nstep,           &
       real(image_color_data),trim(field_name(field_id))//char(0))
