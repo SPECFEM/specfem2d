@@ -15,6 +15,8 @@ parameters:
 
 steps:
 - script: |
+    # getting updated environment (CUDA_HOME, PATH, ..)
+    if [ -f $HOME/.tmprc ]; then source $HOME/.tmprc; fi
     echo ""
     echo "configuration: default - TESTFLAGS=${{ parameters.TESTFLAGS }}"
     echo ""
@@ -30,7 +32,7 @@ steps:
     if [[ $? -ne 0 ]]; then exit 1; fi
     echo ""
     # configuration
-    ./configure FC=gfortran MPIFC=mpif90 CC=gcc ${{ parameters.TESTFLAGS }}
+    ./configure FC=gfortran MPIFC=mpif90 CC=gcc ${{ parameters.TESTFLAGS }} MPI_INC="${MPI_INCLUDE}"
     if [[ $? -ne 0 ]]; then echo "configuration failed:"; cat config.log; echo ""; echo "exiting..."; exit 1; fi
     # we output to console - default already
     #sed -i "s:IMAIN .*:IMAIN = ISTANDARD_OUTPUT:" setup/constants.h
