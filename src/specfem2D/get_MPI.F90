@@ -183,7 +183,8 @@
 
 ! sets up the MPI interface for communication between partitions
 
-  use constants, only: CUSTOM_REAL,IMAIN,NGLLX,NGLLZ
+  use constants, only: CUSTOM_REAL,IMAIN,NGLLX,NGLLZ, &
+    IDOMAIN_ACOUSTIC,IDOMAIN_ELASTIC,IDOMAIN_POROELASTIC,IDOMAIN_ELECTROMAGNETIC
 
   use shared_parameters, only: NPROC
 
@@ -232,17 +233,24 @@
   allocate(nibool_interfaces_true(ninterface))
 
   ! acoustic/elastic/poroelastic/electromagnetic domains
-  do idomain = 1,3
+  ! see constants.h.in:
+  !   IDOMAIN_ACOUSTIC        == 1
+  !   IDOMAIN_ELASTIC         == 2
+  !   IDOMAIN_POROELASTIC     == 3
+  !   IDOMAIN_ELECTROMAGNETIC == 4
+
+  ! loops over domains
+  do idomain = 1,4
 
     ! checks number of interface in this domain
     num_interface = 0
-    if (idomain == 1) then
+    if (idomain == IDOMAIN_ACOUSTIC) then
       num_interface = ninterface_acoustic
-    else if (idomain == 2) then
+    else if (idomain == IDOMAIN_ELASTIC) then
       num_interface = ninterface_elastic
-    else if (idomain == 3) then
+    else if (idomain == IDOMAIN_POROELASTIC) then
       num_interface = ninterface_poroelastic
-    else if (idomain == 4) then
+    else if (idomain == IDOMAIN_ELECTROMAGNETIC) then
       num_interface = ninterface_electromagnetic
     endif
     if (num_interface == 0) cycle
@@ -252,13 +260,13 @@
 
       ! number of global points in this interface
       num_nibool = 0
-      if (idomain == 1) then
+      if (idomain == IDOMAIN_ACOUSTIC) then
         num_nibool = nibool_interfaces_acoustic(iinterface)
-      else if (idomain == 2) then
+      else if (idomain == IDOMAIN_ELASTIC) then
         num_nibool = nibool_interfaces_elastic(iinterface)
-      else if (idomain == 3) then
+      else if (idomain == IDOMAIN_POROELASTIC) then
         num_nibool = nibool_interfaces_poroelastic(iinterface)
-      else if (idomain == 4) then
+      else if (idomain == IDOMAIN_ELECTROMAGNETIC) then
         num_nibool = nibool_interfaces_electromagnetic(iinterface)
       endif
       ! checks if anything to sort
@@ -276,13 +284,13 @@
       allocate(work(num_nibool))
 
       ! works with a copy of ibool array
-      if (idomain == 1) then
+      if (idomain == IDOMAIN_ACOUSTIC) then
         ibool_dummy(:) = ibool_interfaces_acoustic(1:num_nibool,iinterface)
-      else if (idomain == 2) then
+      else if (idomain == IDOMAIN_ELASTIC) then
         ibool_dummy(:) = ibool_interfaces_elastic(1:num_nibool,iinterface)
-      else if (idomain == 3) then
+      else if (idomain == IDOMAIN_POROELASTIC) then
         ibool_dummy(:) = ibool_interfaces_poroelastic(1:num_nibool,iinterface)
-      else if (idomain == 4) then
+      else if (idomain == IDOMAIN_ELECTROMAGNETIC) then
         ibool_dummy(:) = ibool_interfaces_electromagnetic(1:num_nibool,iinterface)
       endif
 
@@ -312,13 +320,13 @@
       endif
 
       ! stores new order of ibool array
-      if (idomain == 1) then
+      if (idomain == IDOMAIN_ACOUSTIC) then
         ibool_interfaces_acoustic(1:num_nibool,iinterface) = ibool_dummy(:)
-      else if (idomain == 2) then
+      else if (idomain == IDOMAIN_ELASTIC) then
         ibool_interfaces_elastic(1:num_nibool,iinterface) = ibool_dummy(:)
-      else if (idomain == 3) then
+      else if (idomain == IDOMAIN_POROELASTIC) then
         ibool_interfaces_poroelastic(1:num_nibool,iinterface) = ibool_dummy(:)
-      else if (idomain == 4) then
+      else if (idomain == IDOMAIN_ELECTROMAGNETIC) then
         ibool_interfaces_electromagnetic(1:num_nibool,iinterface) = ibool_dummy(:)
       endif
 

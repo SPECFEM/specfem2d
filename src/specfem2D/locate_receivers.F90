@@ -488,6 +488,8 @@
           write(IMAIN,*) '                      in elastic domain'
         else if (idomain == IDOMAIN_POROELASTIC) then
           write(IMAIN,*) '                      in poroelastic domain'
+        else if (idomain == IDOMAIN_ELECTROMAGNETIC) then
+          write(IMAIN,*) '                      in electromagnetic domain'
         else
           write(IMAIN,*) '                      in unknown domain'
         endif

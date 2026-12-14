@@ -39,11 +39,11 @@ module moving_sources_par
 
   use constants, only: NDIM,NGLLX,NGLLZ,IMAIN,HUGEVAL,TINYVAL,NUM_ITER, &
                        USE_BEST_LOCATION_FOR_SOURCE, &
-                       IDOMAIN_ACOUSTIC,IDOMAIN_ELASTIC,IDOMAIN_POROELASTIC
+                       IDOMAIN_ACOUSTIC,IDOMAIN_ELASTIC,IDOMAIN_POROELASTIC,IDOMAIN_ELECTROMAGNETIC
 
   use specfem_par, only: SOURCE_IS_MOVING, AXISYM, is_on_the_axis, xiglj, nspec, &
                          nglob, ibool, coord, xigll, zigll, NGNOD, npgeo, knods, coorg, &
-                         ispec_is_acoustic, ispec_is_elastic, ispec_is_poroelastic, &
+                         ispec_is_acoustic, ispec_is_elastic, ispec_is_poroelastic, ispec_is_electromagnetic, &
                          CUSTOM_REAL
 
   implicit none
@@ -716,6 +716,8 @@ end subroutine init_moving_sources_GPU
             idomain = IDOMAIN_ELASTIC
           else if (ispec_is_poroelastic(ispec)) then
             idomain = IDOMAIN_POROELASTIC
+          else if (ispec_is_electromagnetic(ispec)) then
+            idomain = IDOMAIN_ELECTROMAGNETIC
           else
             call stop_the_code('Invalid element type in locating source found!')
           endif
