@@ -88,7 +88,7 @@
                          rhostore,mustore,kappastore, &
                          ispec_is_elastic, &
                          deltat,NTSTEP_BETWEEN_COMPUTE_KERNELS, &
-                         APPROXIMATE_HESS_KL
+                         APPROXIMATE_HESS_KL, AXISYM
 
   use specfem_par, only: ispec_is_anisotropic, c11_kl, c13_kl, c15_kl, c33_kl, c35_kl, c55_kl
 
@@ -97,7 +97,7 @@
   ! local parameters
   integer :: i, j, ispec, iglob, ier
   double precision :: xx, zz
-  real(kind=CUSTOM_REAL) :: rhol,mul,kappal
+  real(kind=CUSTOM_REAL) :: rhol,mul,kappal,c_ndim
   character(len=MAX_STRING_LEN) :: outputname
 
   ! elastic kernels
@@ -143,28 +143,24 @@
 
           ! derived from "primary" kernels above...
           !
-
-          ! daniel todo - please check:
-          ! note: the definition of vp depends on the modulus definition of kappa (case AXISYM).
-          !       this in turn can change the kernels formula...
-          !
-          !if (AXISYM) then ! CHECK kappa
-          !  vp = sqrt((kappal + FOUR_THIRDS * mul)/rhol)
-          !else
-          !  vp = sqrt((kappal + mul)/rhol)
-          !endif
-          !vs = sqrt(mul/rhol)
-
           ! for parameterization (rho,beta,alpha):
+          !
+          ! the definition of vp depends on the modulus definition of kappa (case AXISYM).
+          ! this in turn changes the kernels formula.
+          !
+          ! see notes on the SPECFEM2D sensitivity kernels in doc/how_to/README_sensitivity_kernels_in_SPECFEM2D.md
+          ! for deriving corresponding expressions for secondary kernels K_alpha, K_beta
+          if (AXISYM) then
+            c_ndim = FOUR_THIRDS
+          else
+            c_ndim = 1.0_CUSTOM_REAL
+          endif
           ! rho prime kernel
           rhop_kl(i,j,ispec) = rho_kl(i,j,ispec) + kappa_kl(i,j,ispec) + mu_kl(i,j,ispec)
           ! Vs kernel
-          ! ABAB !! Warning !! This is possibly false for plane strain (look for: bulk modulus plane strain) CHECK Kappa
-          beta_kl(i,j,ispec) = TWO * (mu_kl(i,j,ispec) - FOUR_THIRDS * mul/kappal * kappa_kl(i,j,ispec))
+          beta_kl(i,j,ispec) = TWO * (mu_kl(i,j,ispec) - c_ndim * mul/kappal * kappa_kl(i,j,ispec))
           ! Vp kernel
-          ! ABAB !! Warning !! This is possibly false for plane strain (look for: bulk modulus plane strain) Check Kappa
-          alpha_kl(i,j,ispec) = TWO * (1._CUSTOM_REAL + FOUR_THIRDS * mul/kappal) * kappa_kl(i,j,ispec)
-
+          alpha_kl(i,j,ispec) = TWO * (1._CUSTOM_REAL + c_ndim * mul/kappal) * kappa_kl(i,j,ispec)
           ! for bulk velocity c parameterization (rho,bulk_c,beta):
           bulk_c_kl(i,j,ispec) =  TWO * kappa_kl(i,j,ispec)
           bulk_beta_kl(i,j,ispec) =  TWO * mu_kl(i,j,ispec)
