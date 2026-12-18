@@ -1,4 +1,4 @@
-running example: Tue Oct 12 11:54:26 +03 2021
+running example: Fri Dec 18 16:56:59 CET 2026
 
 setup:
   SIM_TYPE                : 2     (1 == acoustic / 2 == elastic P-SV / 3 == elastic SH / 4 == coupled acoustic-elastic)
@@ -112,14 +112,14 @@ creating adjoint seismograms:
   input data:  OUTPUT_FILES.dat.forward/Ux_file_single_d.su
 
 misfit:
-  maximum waveform difference (syn - dat) =  0.0019411054
+  maximum waveform difference (syn - dat) =  0.0019411016
   trace time steps: DT =  0.00035 (s)
 
-  total misfit: sum(s - d)^2 = 2.326564e-08
+  total misfit: sum(s - d)^2 = 2.326546e-08
 
 adjoint source:
   number of traces =  1
-  maximum amplitude |f^adj| =  0.0019411054
+  maximum amplitude |f^adj| =  0.0019411016
 
   receivers:  1
   adjoint sources written to:  SEM/Ux_file_single.su.adj
@@ -135,14 +135,14 @@ creating adjoint seismograms:
   input data:  OUTPUT_FILES.dat.forward/Uz_file_single_d.su
 
 misfit:
-  maximum waveform difference (syn - dat) =  1.7680424e-08
+  maximum waveform difference (syn - dat) =  1.9817554e-08
   trace time steps: DT =  0.00035 (s)
 
-  total misfit: sum(s - d)^2 = 1.767855e-18
+  total misfit: sum(s - d)^2 = 1.789713e-18
 
 adjoint source:
   number of traces =  1
-  maximum amplitude |f^adj| =  1.7680424e-08
+  maximum amplitude |f^adj| =  1.9817554e-08
 
   receivers:  1
   adjoint sources written to:  SEM/Uz_file_single.su.adj
@@ -202,24 +202,24 @@ kernels:
   plotted as  ./KERNELS/proc000000_alpha_kernel.bin.jpg
   plotted as  ./KERNELS/proc000000_beta_kernel.bin.jpg
 
-  kernel rhop : min/max =  -2.2825428e-07 8.6562785e-08
-  kernel alpha: min/max =  -6.638146e-07 2.1049568e-07
-  kernel beta : min/max =  -6.940646e-08 1.9677289e-07
+  kernel rhop : min/max =  -1.9729022e-07 7.674403e-08
+  kernel alpha: min/max =  -6.018844e-07 1.9085756e-07
+  kernel beta : min/max =  -6.940618e-08 1.9677108e-07
 
-  norm of rhop kernel  =  9.6014864e-14
-  norm of alpha kernel =  6.620327e-13
-  norm of beta kernel  =  9.210386e-14
+  norm of rhop kernel  =  7.5566953e-14
+  norm of alpha kernel =  5.442668e-13
+  norm of beta kernel  =  9.210209e-14
 
 model update:
-  kernel maximum value            =  6.638146e-07
+  kernel maximum value            =  6.018844e-07
   maximum gradient step dln(m)    =  0.02
 
-  resulting step size             =  30128.894274108043
+  resulting step size             =  33228.973
 
 updated model:
-  rho min/max =  2493.4883 2517.252
-  vp  min/max =  2646.0317 2754.5435
-  vs  min/max =  1491.1334 1503.14
+  rho min/max =  2493.6328 2516.443
+  vp  min/max =  2646.0315 2754.5435
+  vs  min/max =  1490.2242 1503.4635
 
 storing new files...
   updated model files written to:
@@ -262,9 +262,9 @@ rank:  0
 
   reading kernels...
 
-  kernel rhop : min/max =  -2.2825428e-07 8.6562785e-08
-  kernel alpha: min/max =  -6.638146e-07 2.1049568e-07
-  kernel beta : min/max =  -6.940646e-08 1.9677289e-07
+  kernel rhop : min/max =  -1.9729022e-07 7.674403e-08
+  kernel alpha: min/max =  -6.018844e-07 1.9085756e-07
+  kernel beta : min/max =  -6.940618e-08 1.9677108e-07
 
   reading integration weights...
 
@@ -281,15 +281,15 @@ reading model...
                  vs  min/max =  1500.0 1500.0
 
 
-  relative model perturbation (rho - rhop)/rho0 : min/max =  0.0 0.0
+  relative model perturbation (rho - rho0)/rho0 : min/max =  0.0 0.0
   relative model perturbation (vp - vp0)/vp0    : min/max =  0.0 0.020408163
   relative model perturbation (vs - vs0)/vs0    : min/max =  0.0 0.0
 
 
   calculating inner product in model space: < F* F dm, dm>
 
-  model space contributions: Mrho = 0.000000e+00 Mvp = 2.628160e-08 Mvs = 0.000000e+00
-  total model space = 2.628160e-08
+  model space contributions: Mrho = 0.000000e+00 Mvp = 2.378126e-08 Mvs = 0.000000e+00
+  total model space = 2.378126e-08
 
 
   calculating inner product in data space: < F dm, F dm>
@@ -305,11 +305,11 @@ reading model...
   num receivers =  1
   samples       =  600
 
-  data space contribution = 2.326564e-08
-         total data space = 2.326564e-08
+  data space contribution = 2.326546e-08
+         total data space = 2.326546e-08
 
-  data space contribution (updated) = 1.778377e-08
-         total data space (updated) = 1.778377e-08
+  data space contribution (updated) = 1.781307e-08
+         total data space (updated) = 1.781307e-08
 
    OUTPUT_FILES.dat.forward/Uz_file_single_d.su
 
@@ -321,28 +321,27 @@ reading model...
   num receivers =  1
   samples       =  600
 
-  data space contribution = 1.767855e-18
-         total data space = 2.326564e-08
+  data space contribution = 1.789713e-18
+         total data space = 2.326546e-08
 
-  data space contribution (updated) = 3.020265e-14
-         total data space (updated) = 1.778380e-08
+  data space contribution (updated) = 4.990500e-14
+         total data space (updated) = 1.781312e-08
 
 
 total number of traces considered:  2
 
-DATASPACE      = 2.326564e-08
-DATASPACE_NEW  = 1.778380e-08
-MODELSPACE     = 2.628160e-08
+DATASPACE      = 2.326546e-08
+DATASPACE_NEW  = 1.781312e-08
+MODELSPACE     = 2.378126e-08
 
-relative data misfit (dataspace - dataspace_new)/dataspace =  0.23561956770564468
+relative data misfit (dataspace - dataspace_new)/dataspace =  0.23435344
 data misfit decrease looks ok
 
-relative error       (dataspace - modelspace)/dataspace    =  -0.12963118089357423
+relative error       (dataspace - modelspace)/dataspace    =  -0.022170387
 
 total relative error should be small enough, < 0.15 should be OK
 looks ok
 
 
-done: Tue Oct 12 11:56:23 +03 2021
-
+done: Fri Dec 18 17:01:05 CET 2026
 
