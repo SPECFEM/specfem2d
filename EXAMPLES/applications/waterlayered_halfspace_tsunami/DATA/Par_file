@@ -5,7 +5,7 @@
 #-----------------------------------------------------------
 
 # title of job
-title                           = waterlayered-halfspace tsunami 
+title                           = waterlayered-halfspace tsunami
 
 # forward or adjoint simulation
 # 1 = forward, 2 = adjoint, 3 = both simultaneously
@@ -195,7 +195,7 @@ rec_normal_to_surface           = .false.        # base anglerec normal to surfa
 nrec                            = 5              # number of receivers
 xdeb                            = -50000.d0      # first receiver x in meters
 zdeb                            = -4000.d0       # first receiver z in meters
-xfin                            =  50000.d0      # last receiver x in meters (ignored if only one receiver)
+xfin                            = 50000.d0       # last receiver x in meters (ignored if only one receiver)
 zfin                            = -4000.d0       # last receiver z in meters (ignored if only one receiver)
 record_at_surface_same_vertical = .false.        # receivers inside the medium or at the surface
 
@@ -203,9 +203,10 @@ record_at_surface_same_vertical = .false.        # receivers inside the medium o
 nrec                            = 5              # number of receivers
 xdeb                            = -50000.d0      # first receiver x in meters
 zdeb                            = 0.d0           # first receiver z in meters
-xfin                            =  50000.d0      # last receiver x in meters (ignored if only one receiver)
+xfin                            = 50000.d0       # last receiver x in meters (ignored if only one receiver)
 zfin                            = 0.d0           # last receiver z in meters (ignored if only one receiver)
 record_at_surface_same_vertical = .false.        # receivers inside the medium or at the surface
+
 
 #-----------------------------------------------------------
 #
@@ -234,7 +235,7 @@ APPROXIMATE_HESS_KL             = .false.
 # Perfectly Matched Layer (PML) boundaries
 # absorbing boundary active or not
 PML_BOUNDARY_CONDITIONS         = .true.
-NELEM_PML_THICKNESS             = 3 
+NELEM_PML_THICKNESS             = 3
 ROTATE_PML_ACTIVATE             = .false.
 ROTATE_PML_ANGLE                = 30.
 # change the four parameters below only if you know what you are doing; they change the damping profiles inside the PMLs
@@ -290,7 +291,7 @@ tangential_detection_curve_file = dummy                                   # file
 
 # material properties
 # number of model materials
-nbmodels                        = 2 
+nbmodels                        = 2
 # available material types (see user manual for more information)
 #   acoustic:              model_number 1 rho Vp 0  0 0 QKappa 9999 0 0 0 0 0 0 (for QKappa use 9999 to ignore it)
 #   elastic:               model_number 1 rho Vp Vs 0 0 QKappa Qmu  0 0 0 0 0 0 (for QKappa and Qmu use 9999 to ignore them)
@@ -315,7 +316,7 @@ interfacesfile                  = interfaces.dat
 
 # geometry of the model (origin lower-left corner = 0,0) and mesh description
 xmin                            = -100000.d0     # abscissa of left side of the model
-xmax                            =  100000.d0     # abscissa of right side of the model
+xmax                            = 100000.d0      # abscissa of right side of the model
 nx                              = 200            # number of elements along X
 
 # absorbing boundary parameters (see absorbing_conditions above)
@@ -327,8 +328,8 @@ absorbleft                      = .true.
 # define the different regions of the model in the (nx,nz) spectral-element mesh
 nbregions                       = 2              # then set below the different regions and model number for each region
 # format of each line: nxmin nxmax nzmin nzmax material_number
-1 -1  1  20  1 
-1 -1  21 24  2 
+1 -1  1  20  1
+1 -1  21 24  2
 
 #-----------------------------------------------------------
 #
@@ -381,6 +382,10 @@ POWER_DISPLAY_COLOR             = 0.30d0         # non linear display to enhance
 DRAW_SOURCES_AND_RECEIVERS      = .true.         # display sources as orange crosses and receivers as green squares in JPEG images or not
 DRAW_WATER_IN_BLUE              = .true.         # display acoustic layers as constant blue in JPEG images, because they likely correspond to water in the case of ocean acoustics or in the case of offshore oil industry experiments (if off, display them as greyscale, as for elastic or poroelastic elements, for instance for acoustic-only oil industry models of solid media)
 USE_SNAPSHOT_NUMBER_IN_FILENAME = .false.        # use snapshot number in the file name of JPEG color snapshots instead of the time step (for instance to create movies in an easier way later)
+
+####  for VTK Image (VTI) Data ####
+output_VTI                      = .false.        # output VTI data file to be visualizedi using, for example ParaView.
+field_ids_VTI                   = 1, 2, 3        # display 1=displ_Ux 2=displ_Uz 3=displ_norm 4=veloc_Vx 5=veloc_Vz 6=veloc_norm 7=accel_Ax 8=accel_Az 9=accel_norm 10=pressure
 
 #### for PostScript snapshots ####
 output_postscript_snapshot      = .false.        # output Postscript snapshot of the results every NTSTEP_BETWEEN_OUTPUT_IMAGES time steps or not
