@@ -234,7 +234,8 @@
         weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! left edge lies on the symmetry axes, not allowed as coupling surface
+            call stop_the_code('error: ac_el left: rotated element detected on the symmetry axis, this should not happen')
           else
             weight = weight * coord(1,iglob)
           endif
@@ -250,7 +251,9 @@
         weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! right edge should be fine, lies not on the symmetry axes
+            !call stop_the_code('error: ac_el right: rotated element detected on the symmetry axis, this should not happen')
+            weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
             weight = weight * coord(1,iglob)
           endif
@@ -387,7 +390,8 @@
         weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! left edge lies on the symmetry axes, not allowed as coupling surface
+            call stop_the_code('error: bward ac_el left: rotated element detected on the symmetry axis, this should not happen')
           else
             weight = weight * coord(1,iglob)
           endif
@@ -403,7 +407,9 @@
         weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! right edge should be fine, lies not on the symmetry axes
+            !call stop_the_code('error: backward right: rotated element detected on the symmetry axis, this should not happen')
+            weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
             weight = weight * coord(1,iglob)
           endif
