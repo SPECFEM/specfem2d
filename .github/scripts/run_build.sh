@@ -36,7 +36,7 @@ if [ "${CUDA}" == "true" ]; then
   echo
   echo "enabling CUDA"
   echo
-  cuda=(--with-cuda=cuda13 CUDA_LIB="${CUDA_HOME}/lib64" CUDA_INC="${CUDA_HOME}/include" \
+  cuda=(--with-cuda=cuda13 CUDA_INC="${CUDA_HOME}/include" CUDA_LIB="${CUDA_HOME}/lib64" \
         CUDA_FLAGS="-Xcompiler -Wall,-Wno-unused-function,-Wno-unused-const-variable,-Wfatal-errors -g -G")
 else
   cuda=()
@@ -76,7 +76,7 @@ if [ "${TESTCOV}" == "true" ]; then
     "${hip[@]}" \
     "${flags[@]}" \
     FLAGS_CHECK="-fprofile-arcs -ftest-coverage -O0" CFLAGS="-coverage -O0" \
-    FC=${FC} MPIFC=${MPIFC} CC=${CC} "$@"
+    FC=${FC} MPIFC=${MPIFC} CC=${CC} "$@" MPI_INC="${MPI_INCLUDE}"
 else
   if [ "${CUDA}" == "true" ]; then
     echo "configuration: for cuda"
@@ -86,7 +86,7 @@ else
   ./configure \
     "${cuda[@]}" \
     "${flags[@]}" \
-    FC=${FC} MPIFC=${MPIFC} CC=${CC} "$@"
+    FC=${FC} MPIFC=${MPIFC} CC=${CC} "$@" MPI_INC="${MPI_INCLUDE}"
 fi
 
 # checks
