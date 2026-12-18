@@ -54,6 +54,10 @@
   use specfem_par, only: PML_BOUNDARY_CONDITIONS,nspec_PML,ispec_is_PML,spec_to_PML,region_CPML, &
                 K_x_store,K_z_store,d_x_store,d_z_store,alpha_x_store,alpha_z_store,potential_acoustic_old
 
+  ! for gravity
+  use shared_parameters, only: GRAVITY,GRAVITY_CONST
+  use specfem_par, only: hprime_xx,hprime_zz,hprimeBar_xx
+
   implicit none
 
   !local variable
@@ -65,6 +69,9 @@
   ! PML
   double precision :: kappa_x,kappa_z,d_x,d_z,alpha_x,alpha_z,beta_x,beta_z, &
                       A0,A1,A2,A3,A4,bb_1,coef0_1,coef1_1,coef2_1,bb_2,coef0_2,coef1_2,coef2_2
+  ! for gravity
+  integer :: k
+  real(kind=CUSTOM_REAL) :: dux_dxi,dux_dgamma,dpotentialdzl
 
   ! loop on all the coupling edges
   do inum = 1,num_fluid_solid_edges
@@ -91,6 +98,8 @@
         ! coupling term:
         !   n * T = - p_fluid n = \partial_t^2 chi n
         ! note: the negative sign is due to the normal nx,nz below being defined in opposite direction (from fluid to solid)
+        !
+        ! pressure
         pressure = - potential_dot_dot_acoustic(iglob)
       else
         ! kernel simulations
@@ -141,9 +150,49 @@
             call stop_the_code('Error time scheme for PML not implement yet in compute_coupling_viscoelastic_ac()')
           end select
 
-          pressure = - (A0 * potential_dot_dot_acoustic(iglob) + A1 * potential_dot_acoustic(iglob) + &
-                        A2 * potential_acoustic(iglob) + A3 * rmemory_sfb_potential_ddot_acoustic(1,i,j,inum))
+          pressure = - (A0 * potential_dot_dot_acoustic(iglob) + &
+                        A1 * potential_dot_acoustic(iglob) + &
+                        A2 * potential_acoustic(iglob) + &
+                        A3 * rmemory_sfb_potential_ddot_acoustic(1,i,j,inum))
         endif
+      endif
+
+      ! adds gravity contribution
+      if (GRAVITY .and. SIMULATION_TYPE /= 3) then
+        ! note: uses potential chi such that displacement s = 1/rho grad(chi),
+        !       pressure becomes: p = - kappa ( div( s ) ) = - dot_dot_chi + grad(chi) * g
+        !
+        !  g only acting in negative z-direction, i.e. g = - g z_hat and term: + grad(chi)* g = - g \partial_z \chi
+        !
+        ! compute dpotentialdzl
+        dux_dxi = 0._CUSTOM_REAL
+        dux_dgamma = 0._CUSTOM_REAL
+        if (AXISYM) then
+          ! AXISYM case
+          if (is_on_the_axis(ispec_acoustic)) then
+            do k = 1,NGLJ
+              dux_dxi = dux_dxi + potential_acoustic(ibool(k,j,ispec_acoustic)) * hprimeBar_xx(i,k)
+            enddo
+          else
+            do k = 1,NGLLX
+              dux_dxi = dux_dxi + potential_acoustic(ibool(k,j,ispec_acoustic)) * hprime_xx(i,k)
+            enddo
+          endif
+        else
+          ! default case
+          do k = 1,NGLLX
+            dux_dxi = dux_dxi + potential_acoustic(ibool(k,j,ispec_acoustic)) * hprime_xx(i,k)
+          enddo
+        endif
+        do k = 1,NGLLZ
+          dux_dgamma = dux_dgamma + potential_acoustic(ibool(i,k,ispec_acoustic)) * hprime_zz(j,k)
+        enddo
+        ! term \partial_z \chi
+        dpotentialdzl = dux_dxi * xiz(i,j,ispec_acoustic) + dux_dgamma * gammaz(i,j,ispec_acoustic)
+
+        ! perturbed fluid pressure under gravity: p* = - \kappa \nabla \cdot \mathbf{s} = - \partial_t^2 chi + \nabla chi \cdot g
+        ! with g only acting in negative z-direction g = (0, -g): \nabla chi \cdot g = - g \partial_z \chi
+        pressure = pressure - real(GRAVITY_CONST, kind=CUSTOM_REAL) * dpotentialdzl
       endif
 
       ! get point values for the elastic side
@@ -160,11 +209,13 @@
       if (AXISYM) then
 ! axial elements are always rotated by the mesher to make sure it is their i == 1 edge that is on the axis
 ! and thus the case of an edge located along j == constant does not need to be considered here
-        if (is_on_the_axis(ispec_acoustic) .and. i == 1) then
-          xxi = + gammaz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
-          r_xiplus1(i,j) = xxi
-        else if (is_on_the_axis(ispec_acoustic)) then
-           r_xiplus1(i,j) = coord(1,ibool(i,j,ispec_acoustic))/(xiglj(i)+ONE)
+        if (is_on_the_axis(ispec_acoustic)) then
+          if (i == 1) then
+            xxi = + gammaz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
+            r_xiplus1(i,j) = xxi
+          else
+            r_xiplus1(i,j) = coord(1,ibool(i,j,ispec_acoustic))/(xiglj(i)+ONE)
+          endif
         endif
       endif
 
@@ -175,14 +226,13 @@
         nx = - zxi / jacobian1D
         nz = + xxi / jacobian1D
 
+        weight = jacobian1D * wxgll(i)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
             weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
-            weight = jacobian1D * wxgll(i) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wxgll(i)
         endif
 
       else if (iedge_acoustic == IBOTTOM ) then
@@ -192,14 +242,13 @@
         nx = + zxi / jacobian1D
         nz = - xxi / jacobian1D
 
+        weight = jacobian1D * wxgll(i)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
             weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
-            weight = jacobian1D * wxgll(i) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wxgll(i)
         endif
 
       else if (iedge_acoustic == ILEFT) then
@@ -209,14 +258,14 @@
         nx = - zgamma / jacobian1D
         nz = + xgamma / jacobian1D
 
+        weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! left edge lies on the symmetry axes, not allowed as coupling surface
+            call stop_the_code('error: el_ac left: rotated element detected on the symmetry axis, this should not happen')
           else
-            weight = jacobian1D * wzgll(j) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wzgll(j)
         endif
 
       else if (iedge_acoustic == IRIGHT) then
@@ -226,14 +275,15 @@
         nx = + zgamma / jacobian1D
         nz = - xgamma / jacobian1D
 
+        weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! right edge should be fine, lies not on the symmetry axes
+            !call stop_the_code('error: el_ac right: rotated element detected on the symmetry axis, this should not happen')
+            weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
-            weight = jacobian1D * wzgll(j) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wzgll(j)
         endif
       endif
 
@@ -244,8 +294,8 @@
 !! DK DK QUENTIN cot'e solide, donc on ajoute bien aussi a la composante tangentielle, mais je ne
 !! DK DK QUENTIN sais pas si le fait de ne mettre que "pressure" dans le truc a ajouter est suffisant
 !! DK DK QUENTIN dans le cas viscoacoustique comme il l'est dans le cas acoustique non dissipatif)
-      accel_elastic(1,iglob) = accel_elastic(1,iglob) + weight*nx*pressure
-      accel_elastic(2,iglob) = accel_elastic(2,iglob) + weight*nz*pressure
+      accel_elastic(1,iglob) = accel_elastic(1,iglob) + weight * nx * pressure
+      accel_elastic(2,iglob) = accel_elastic(2,iglob) + weight * nz * pressure
 
     enddo
   enddo
@@ -264,6 +314,11 @@
                          b_potential_dot_dot_acoustic,b_accel_elastic,fluid_solid_acoustic_ispec, &
                          fluid_solid_acoustic_iedge,fluid_solid_elastic_ispec,fluid_solid_elastic_iedge, &
                          AXISYM,coord,is_on_the_axis,xiglj,wxglj
+
+  ! for gravity
+  use shared_parameters, only: GRAVITY,GRAVITY_CONST
+  use specfem_par, only: b_potential_acoustic,hprime_xx,hprime_zz,hprimeBar_xx
+
   implicit none
 
   !local variable
@@ -271,6 +326,9 @@
   real(kind=CUSTOM_REAL) :: b_pressure,xxi,zxi,xgamma,zgamma,jacobian1D,nx,nz,weight
   ! axisym
   real(kind=CUSTOM_REAL), dimension(NGLJ,NGLLZ) :: r_xiplus1
+  ! for gravity
+  integer :: k
+  real(kind=CUSTOM_REAL) :: dux_dxi,dux_dgamma,dpotentialdzl
 
   ! loop on all the coupling edges
   do inum = 1,num_fluid_solid_edges
@@ -291,7 +349,47 @@
       j = jvalue_inverse(ipoin1D,iedge_acoustic)
       iglob = ibool(i,j,ispec_acoustic)
 
+      ! pressure
+      ! p = - kappa ( div( s ) ) = - dot_dot_chi
       b_pressure = - b_potential_dot_dot_acoustic(iglob)
+
+      ! adds gravity contribution
+      if (GRAVITY) then
+        ! note: uses potential chi such that displacement s = 1/rho grad(chi),
+        !       pressure becomes: p = - kappa ( div( s ) ) = - dot_dot_chi + grad(chi) * g
+        !
+        !  g only acting in negative z-direction, i.e. g = - g z_hat and term: + grad(chi)* g = - g \partial_z \chi
+        !
+        ! compute dpotentialdzl
+        dux_dxi = 0._CUSTOM_REAL
+        dux_dgamma = 0._CUSTOM_REAL
+        if (AXISYM) then
+          ! AXISYM case
+          if (is_on_the_axis(ispec_acoustic)) then
+            do k = 1,NGLJ
+              dux_dxi = dux_dxi + b_potential_acoustic(ibool(k,j,ispec_acoustic)) * hprimeBar_xx(i,k)
+            enddo
+          else
+            do k = 1,NGLLX
+              dux_dxi = dux_dxi + b_potential_acoustic(ibool(k,j,ispec_acoustic)) * hprime_xx(i,k)
+            enddo
+          endif
+        else
+          ! default case
+          do k = 1,NGLLX
+            dux_dxi = dux_dxi + b_potential_acoustic(ibool(k,j,ispec_acoustic)) * hprime_xx(i,k)
+          enddo
+        endif
+        do k = 1,NGLLZ
+          dux_dgamma = dux_dgamma + b_potential_acoustic(ibool(i,k,ispec_acoustic)) * hprime_zz(j,k)
+        enddo
+        ! term \partial_z \chi
+        dpotentialdzl = dux_dxi * xiz(i,j,ispec_acoustic) + dux_dgamma * gammaz(i,j,ispec_acoustic)
+
+        ! perturbed fluid pressure under gravity: p* = - \kappa \nabla \cdot \mathbf{s} = - \partial_t^2 chi + \nabla chi \cdot g
+        ! with g only acting in negative z-direction g = (0, -g): \nabla chi \cdot g = - g \partial_z \chi
+        b_pressure = b_pressure - real(GRAVITY_CONST, kind=CUSTOM_REAL) * dpotentialdzl
+      endif
 
       ! get point values for the elastic side
       ii2 = ivalue(ipoin1D,iedge_elastic)
@@ -305,11 +403,13 @@
       ! Blackwell Science, page 110, equation (4.60).
 
       if (AXISYM) then
-        if (is_on_the_axis(ispec_acoustic) .and. i == 1) then
-          xxi = + gammaz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
-          r_xiplus1(i,j) = xxi
-        else if (is_on_the_axis(ispec_acoustic)) then
-           r_xiplus1(i,j) = coord(1,ibool(i,j,ispec_acoustic))/(xiglj(i)+ONE)
+        if (is_on_the_axis(ispec_acoustic)) then
+          if (i == 1) then
+            xxi = + gammaz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
+            r_xiplus1(i,j) = xxi
+          else
+            r_xiplus1(i,j) = coord(1,ibool(i,j,ispec_acoustic))/(xiglj(i)+ONE)
+          endif
         endif
       endif
 
@@ -319,59 +419,65 @@
         jacobian1D = sqrt(xxi**2 + zxi**2)
         nx = - zxi / jacobian1D
         nz = + xxi / jacobian1D
+
+        weight = jacobian1D * wxgll(i)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
             weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
-            weight = jacobian1D * wxgll(i) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wxgll(i)
         endif
+
       else if (iedge_acoustic == IBOTTOM ) then
         xxi = + gammaz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
         zxi = - gammax(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
         jacobian1D = sqrt(xxi**2 + zxi**2)
         nx = + zxi / jacobian1D
         nz = - xxi / jacobian1D
+
+        weight = jacobian1D * wxgll(i)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
             weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
-            weight = jacobian1D * wxgll(i) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wxgll(i)
         endif
+
       else if (iedge_acoustic == ILEFT ) then
         xgamma = - xiz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
         zgamma = + xix(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
         jacobian1D = sqrt(xgamma**2 + zgamma**2)
         nx = - zgamma / jacobian1D
         nz = + xgamma / jacobian1D
+
+        weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! left edge lies on the symmetry axes, not allowed as coupling surface
+            call stop_the_code('error: bward el_ac left: rotated element detected on the symmetry axis, this should not happen')
           else
-            weight = jacobian1D * wzgll(j) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wzgll(j)
         endif
+
       else if (iedge_acoustic == IRIGHT) then
         xgamma = - xiz(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
         zgamma = + xix(i,j,ispec_acoustic) * jacobian(i,j,ispec_acoustic)
         jacobian1D = sqrt(xgamma**2 + zgamma**2)
         nx = + zgamma / jacobian1D
         nz = - xgamma / jacobian1D
+
+        weight = jacobian1D * wzgll(j)
         if (AXISYM) then
           if (is_on_the_axis(ispec_acoustic)) then
-            call stop_the_code('error: rotated element detected on the symmetry axis, this should not happen')
+            ! right edge should be fine, lies not on the symmetry axes
+            !call stop_the_code('error: bward el_ac right: rotated element detected on the symmetry axis, this should not happen')
+            weight = jacobian1D * wxglj(i) * r_xiplus1(i,j)
           else
-            weight = jacobian1D * wzgll(j) * coord(1,ibool(i,j,ispec_acoustic))
+            weight = weight * coord(1,ibool(i,j,ispec_acoustic))
           endif
-        else
-          weight = jacobian1D * wzgll(j)
         endif
       endif
 

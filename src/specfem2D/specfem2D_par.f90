@@ -198,6 +198,13 @@ module specfem_par
   integer, dimension(:,:), allocatable :: acoustic_edges
   logical :: any_acoustic_edges
 
+  ! acoustic gravity free surface modal filter
+  real(kind=CUSTOM_REAL), dimension(NGLLX,NGLLX) :: modal_filter_matrix_ac_gravity
+  integer :: nsurface_nodes_ac_gravity = 0
+  integer, dimension(:), allocatable :: surface_iglob_ac_gravity
+  real(kind=CUSTOM_REAL), dimension(:), allocatable :: inv_surface_multiplicity_ac_gravity
+  real(kind=CUSTOM_REAL), dimension(:), allocatable :: modal_filter_surface_field_ac_gravity
+
   ! perform a forcing of an acoustic medium with a rigid boundary
   integer :: nelem_acforcing
   logical, dimension(:,:), allocatable  :: codeacforcing
@@ -400,6 +407,9 @@ module specfem_par
 
   ! buffer for I/O
   real(kind=CUSTOM_REAL), dimension(:), allocatable :: no_backward_acoustic_buffer
+
+  ! for gravity free surface contribution
+  real(kind=CUSTOM_REAL), dimension(:,:,:), allocatable :: PML_acoustic_M_gravity
 
   !---------------------------------------------------------------------
   ! for elastic simulation

@@ -72,26 +72,16 @@
 
   subroutine setup_sources()
 
-  use constants, only: myrank,NGLLX,NGLLZ,NDIM,IMAIN,IIN,CUSTOM_REAL, &
-#ifndef WITH_MPI
-     OUTPUT_FILES, &
-#endif
-     MAX_STRING_LEN
+  use constants, only: myrank,NGLLX,NGLLZ,NDIM,IMAIN,IIN,CUSTOM_REAL,MAX_STRING_LEN
 
-  use specfem_par, only: NSOURCES,initialfield,source_type, &
-                         coord,ibool,nglob,nspec,nelem_acoustic_surface,acoustic_surface, &
-                         ispec_is_elastic,ispec_is_poroelastic,ispec_is_electromagnetic, &
-                         x_source,z_source,vx_source,vz_source,ispec_selected_source, &
+  use specfem_par, only: NSOURCES,x_source,z_source,vx_source,vz_source, &
                          xi_source,gamma_source, &
-                         islice_selected_source,iglob_source, &
-                         xigll,zigll,npgeo, NPROC,coorg,knods,NGNOD, &
-                         SOURCE_IS_MOVING,NSTEP,DT,t0,tshift_src
+                         islice_selected_source,ispec_selected_source,iglob_source, &
+                         SOURCE_IS_MOVING,NSTEP,DT,t0,tshift_src,coord
 
   implicit none
 
   ! Local variables
-  integer :: ispec_acoustic_surface
-  integer :: ixmin, ixmax, izmin, izmax,i_source,ispec
   ! dimensions
   double precision :: xmin,xmax,zmin,zmax
   double precision :: xmin_local,xmax_local,zmin_local,zmax_local
@@ -188,92 +178,11 @@
   islice_selected_source(:) = 0
   ispec_selected_source(:) = 0
   iglob_source(:) = 0
+  xi_source(:) = 0.d0
+  gamma_source(:) = 0.d0
 
   ! locates sources
-  do i_source = 1,NSOURCES
-    ! user output
-    if (myrank == 0) then
-      write(IMAIN,*) 'Source: ',i_source
-      call flush_IMAIN()
-    endif
-
-    ! double-checks source type for simulations w/out initialfield
-    if (.not. initialfield) then
-      if (source_type(i_source) /= 1 .and. source_type(i_source) /= 2) then
-        print *,'Error: source has invalid source type ',source_type(i_source)
-        print *,'       must be either 1 (force) or 2 (moment tensor)'
-        call exit_MPI(myrank,'incorrect source type')
-      endif
-    endif
-
-    ! gets source positioning
-    ! note: iglob_source is not really needed for moment-tensor sources, but left as argument since it's already allocated
-    !       and might help for future routines...
-    call locate_source(ibool,coord,nspec,nglob,xigll,zigll, &
-                       x_source(i_source),z_source(i_source), &
-                       ispec_selected_source(i_source),islice_selected_source(i_source), &
-                       NPROC,myrank,xi_source(i_source),gamma_source(i_source),coorg,knods,NGNOD,npgeo, &
-                       iglob_source(i_source),source_type(i_source))
-
-    ! checks force source positions for acoustic domains
-    if (source_type(i_source) == 1) then
-      ! only slice which holds source
-      if (myrank == islice_selected_source(i_source)) then
-        ! checks that acoustic source is not exactly on the free surface because pressure is zero there
-        do ispec_acoustic_surface = 1,nelem_acoustic_surface
-          ispec = acoustic_surface(1,ispec_acoustic_surface)
-          ! checks if source element
-          if (ispec == ispec_selected_source(i_source)) then
-            if (.not. ispec_is_elastic(ispec) .and. &
-                .not. ispec_is_poroelastic(ispec) .and. &
-                .not. ispec_is_electromagnetic(ispec)) then
-              ! acoustic element
-              ixmin = acoustic_surface(2,ispec_acoustic_surface)
-              ixmax = acoustic_surface(3,ispec_acoustic_surface)
-              izmin = acoustic_surface(4,ispec_acoustic_surface)
-              izmax = acoustic_surface(5,ispec_acoustic_surface)
-              if ((izmin == 1 .and. izmax == 1 .and. ixmin == 1 .and. ixmax == NGLLX .and. &
-                  gamma_source(i_source) < -0.99d0) .or. &
-                  (izmin == NGLLZ .and. izmax == NGLLZ .and. ixmin == 1 .and. ixmax == NGLLX .and. &
-                  gamma_source(i_source) > 0.99d0) .or. &
-                  (izmin == 1 .and. izmax == NGLLZ .and. ixmin == 1 .and. ixmax == 1 .and. &
-                  xi_source(i_source) < -0.99d0) .or. &
-                  (izmin == 1 .and. izmax == NGLLZ .and. ixmin == NGLLX .and. ixmax == NGLLX .and. &
-                  xi_source(i_source) > 0.99d0) .or. &
-                  (izmin == 1 .and. izmax == 1 .and. ixmin == 1 .and. ixmax == 1 .and. &
-                  gamma_source(i_source) < -0.99d0 .and. xi_source(i_source) < -0.99d0) .or. &
-                  (izmin == 1 .and. izmax == 1 .and. ixmin == NGLLX .and. ixmax == NGLLX .and. &
-                  gamma_source(i_source) < -0.99d0 .and. xi_source(i_source) > 0.99d0) .or. &
-                  (izmin == NGLLZ .and. izmax == NGLLZ .and. ixmin == 1 .and. ixmax == 1 .and. &
-                  gamma_source(i_source) > 0.99d0 .and. xi_source(i_source) < -0.99d0) .or. &
-                  (izmin == NGLLZ .and. izmax == NGLLZ .and. ixmin == NGLLX .and. ixmax == NGLLX .and. &
-                  gamma_source(i_source) > 0.99d0 .and. xi_source(i_source) > 0.99d0)) then
-                call exit_MPI(myrank,'an acoustic source cannot be located exactly '// &
-                              'on the free surface because pressure is zero there')
-              endif
-            endif
-          endif
-        enddo
-      endif
-    endif
-
-  enddo ! do i_source= 1,NSOURCES
-
-!! DK DK this below not supported in the case of MPI yet, we should do a MPI_GATHER() of the values
-!! DK DK and use "if (myrank == islice_selected_rec(irec)) then" to display the right sources
-!! DK DK and receivers carried by each mesh slice, and not fictitious values coming from other slices
-#ifndef WITH_MPI
-  if (myrank == 0) then
-     ! write actual source locations to file
-     ! note that these may differ from input values, especially if source_surf = .true. in SOURCE
-     ! note that the exact source locations are determined from (ispec,xi,gamma) values
-     open(unit=14,file=trim(OUTPUT_FILES)//'for_information_SOURCE_actually_used',status='unknown')
-     do i_source= 1,NSOURCES
-        write(14,*) x_source(i_source), z_source(i_source)
-     enddo
-     close(14)
-  endif
-#endif
+  call locate_sources()
 
   ! synchronizes all processes
   call synchronize_all()
@@ -364,7 +273,7 @@
 
   if (myrank == 0) then
     write(IMAIN,*)
-    write(IMAIN,*) 'Total number of receivers = ',nrec
+    write(IMAIN,*) '  Total number of receivers = ',nrec
     write(IMAIN,*)
     call flush_IMAIN()
   endif
@@ -469,12 +378,16 @@
   use specfem_par, only: myrank,ispec_selected_rec,nrecloc,recloc, &
                          xi_receiver,gamma_receiver,seismotypeVec,NSIGTYPE, &
                          nelem_acoustic_surface,acoustic_surface,ispec_is_acoustic
+  use shared_parameters, only: GRAVITY
   implicit none
 
   ! Local variables
   integer :: irec,irecloc
   integer :: ispec,ispec_acoustic_surface
   integer :: ixmin, ixmax, izmin, izmax
+
+  ! check only for non-gravity simulations
+  if (GRAVITY) return
 
   ! check if acoustic receiver is exactly on the free surface because pressure is zero there
   do ispec_acoustic_surface = 1,nelem_acoustic_surface
@@ -569,7 +482,8 @@
     if (ier /= 0) stop 'Error allocating array source_adjoint'
     source_adjoint(:,:,:) = 0._CUSTOM_REAL
 
-    if (NSIGTYPE > 1) call exit_MPI(myrank,'only one signal can be computed if running an adjoint simulation (e.g. seismotype = 1)')
+    if (NSIGTYPE > 1) &
+      call exit_MPI(myrank,'only one signal can be computed if running an adjoint simulation (e.g. seismotype = 1)')
 
     seismotype_adj = seismotypeVec(1)
 
@@ -962,19 +876,17 @@
       ispec = ispec_selected_source(i_source)
 
       ! Lagrange interpolators
+      call lagrange_any(xi_source(i_source),NGLLX,xigll,hxis,hpxis)
+      call lagrange_any(gamma_source(i_source),NGLLZ,zigll,hgammas,hpgammas)
+
       if (AXISYM) then
         if (is_on_the_axis(ispec)) then
           call lagrange_any(xi_source(i_source),NGLJ,xiglj,hxis,hpxis)
           !do j = 1,NGLJ ! ABAB same result with that loop, this is good
           !  hxis(j) = hglj(j-1,xi_source(i_source),xiglj,NGLJ)
           !enddo
-        else
-          call lagrange_any(xi_source(i_source),NGLLX,xigll,hxis,hpxis)
         endif
-      else
-        call lagrange_any(xi_source(i_source),NGLLX,xigll,hxis,hpxis)
       endif
-      call lagrange_any(gamma_source(i_source),NGLLZ,zigll,hgammas,hpgammas)
 
       ! computes source arrays
       sourcearray(:,:,:) = 0._CUSTOM_REAL
@@ -985,26 +897,40 @@
         call compute_arrays_source_forcesolution(ispec,hxis,hgammas,sourcearray,anglesource(i_source))
       case (2)
         ! moment-tensor source
-        ! checks source
-        if (ispec_is_acoustic(ispec)) then
-          call exit_MPI(myrank,'cannot have moment tensor source in acoustic element')
+        ! check for axisymmetric simulations
+        if (AXISYM) then
+          ! checks CMT is an explosion (Mxx==Mzz, Mxz=0) for axisymmetric simulations
+          if (abs(Mxx(i_source) - Mzz(i_source)) > TINYVAL .or. abs(Mxz(i_source)) > TINYVAL) then
+            call exit_MPI(myrank,'AXISYM only supports an explosive CMT (Mxx == Mzz, Mxz = 0) for now')
+          endif
         endif
+
         ! checks wave type
+        if (ispec_is_acoustic(ispec)) then
+          if (.not. P_SV ) call exit_MPI(myrank,'cannot have moment tensor source in SH (membrane) waves calculation')
+        endif
         if (ispec_is_elastic(ispec)) then
           if (.not. P_SV ) call exit_MPI(myrank,'cannot have moment tensor source in SH (membrane) waves calculation')
         endif
         if (ispec_is_electromagnetic(ispec)) then
           if (.not. P_SV ) call exit_MPI(myrank,'cannot have moment tensor source in SH (membrane) waves calculation')
         endif
-        ! checks CMT is an explosion (Mxx==Mzz, Mxz=0) for axisymmetric simulations
-        if (AXISYM) then
-          if (abs(Mxx(i_source) - Mzz(i_source)) > TINYVAL .or. abs(Mxz(i_source)) > TINYVAL) &
-            call exit_MPI(myrank,'AXISYM only supports an explosive CMT (Mxx == Mzz, Mxz = 0) for now')
-        endif
 
-        ! builds moment-tensor source array
-        call compute_arrays_source_cmt(ispec,hxis,hgammas,hpxis,hpgammas,sourcearray, &
-                                       Mxx(i_source),Mzz(i_source),Mxz(i_source),xix,xiz,gammax,gammaz,nspec)
+        ! checks acoustic source
+        if (ispec_is_acoustic(ispec)) then
+          ! CMT must be an explosion (Mxx==Mzz, Mxz=0) for acoustic simulation
+          if (abs(Mxx(i_source) - Mzz(i_source)) > TINYVAL .or. abs(Mxz(i_source)) > TINYVAL) then
+            call exit_MPI(myrank, &
+              'moment tensor source in acoustic elements only supports an explosive CMT (Mxx == Mzz, Mxz = 0) for now')
+          endif
+          ! CMT source is treated the same as the force point (acts as pressure source in all directions);
+          ! angle is ignored for acoustic elements
+          call compute_arrays_source_forcesolution(ispec,hxis,hgammas,sourcearray,anglesource(i_source))
+        else
+          ! builds moment-tensor source array
+          call compute_arrays_source_cmt(ispec,hxis,hgammas,hpxis,hpgammas,sourcearray, &
+                                         Mxx(i_source),Mzz(i_source),Mxz(i_source),xix,xiz,gammax,gammaz,nspec)
+        endif
       end select
 
       ! adding Axisymmetric source factor for monopole sources
@@ -1061,7 +987,18 @@
   do irec = 1,nrec
     if (myrank == islice_selected_rec(irec)) then
       ispec = ispec_selected_rec(irec)
+
       ! Lagrange interpolators
+      !do j = 1,NGLLX !do j = 1,NGLJ ! ABAB Exactly same result with that loop. This is good
+      !  hxir2(j) = hgll(j-1,xi_receiver(irec),xigll,NGLLX)
+      !  print *,hxir(j),' = ',hxir2(j)
+      !enddo
+      ! Defined:
+      !  double precision, dimension(NGLL) :: hxir2
+      !  double precision, external :: hglj,hgll
+      call lagrange_any(xi_receiver(irec),NGLLX,xigll,hxir,hpxir)
+      call lagrange_any(gamma_receiver(irec),NGLLZ,zigll,hgammar,hpgammar)
+
       if (AXISYM) then
         if (is_on_the_axis(ispec)) then
           call lagrange_any(xi_receiver(irec),NGLJ,xiglj,hxir,hpxir)
@@ -1069,20 +1006,8 @@
           !  hxir2(j) = hglj(j-1,xi_receiver(irec),xiglj,NGLJ)
           !  print *,hxir(j),' = ',hxir2(j)
           !enddo
-        else
-          call lagrange_any(xi_receiver(irec),NGLLX,xigll,hxir,hpxir)
         endif
-      else
-        call lagrange_any(xi_receiver(irec),NGLLX,xigll,hxir,hpxir)
-        !do j = 1,NGLLX !do j = 1,NGLJ ! ABAB Exactly same result with that loop. This is good
-        !  hxir2(j) = hgll(j-1,xi_receiver(irec),xigll,NGLLX)
-        !  print *,hxir(j),' = ',hxir2(j)
-        !enddo
-        ! Defined:
-        !  double precision, dimension(NGLL) :: hxir2
-        !  double precision, external :: hglj,hgll
       endif
-      call lagrange_any(gamma_receiver(irec),NGLLZ,zigll,hgammar,hpgammar)
 
       ! local receivers in this slice
       irec_local = irec_local + 1

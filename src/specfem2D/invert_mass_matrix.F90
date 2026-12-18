@@ -62,6 +62,8 @@
   use specfem_par, only: PML_BOUNDARY_CONDITIONS,ispec_is_PML,region_CPML,spec_to_PML, &
                          K_x_store,K_z_store,d_x_store,d_z_store
 
+  use shared_parameters, only: GRAVITY
+
   implicit none
 
   ! local parameter
@@ -71,6 +73,7 @@
   real(kind=CUSTOM_REAL) :: xxi
   real(kind=CUSTOM_REAL) :: phinu1
 
+  double precision :: weight
   double precision :: rhol,kappal_relaxed
   double precision :: rho_s,rho_f,rho_bar,phi,tort
 
@@ -135,13 +138,14 @@
           rho_f = rhoarraystore(2,i,j,ispec)
 
           rho_bar = (1.d0-phi)*rho_s + phi*rho_f
+          weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
 
           ! for the solid mass matrix
           rmass_s_inverse_poroelastic(iglob) = rmass_s_inverse_poroelastic(iglob) &
-                  + wxgll(i)*wzgll(j)*jacobian(i,j,ispec)*(rho_bar - phi*rho_f/tort)
+                  + weight * (rho_bar - phi*rho_f/tort)
           ! for the fluid mass matrix
           rmass_w_inverse_poroelastic(iglob) = rmass_w_inverse_poroelastic(iglob) &
-                  + wxgll(i)*wzgll(j)*jacobian(i,j,ispec)*(rho_bar*rho_f*tort - phi*rho_f*rho_f)/(rho_bar*phi)
+                  + weight * (rho_bar*rho_f*tort - phi*rho_f*rho_f)/(rho_bar*phi)
 
         else if (ispec_is_elastic(ispec)) then
           ! for elastic medium
@@ -156,44 +160,44 @@
             ! mass matrix contribution for PML
             if (region_CPML(ispec) == CPML_X_ONLY) then
               if (AXISYM) then  ! This PML can't be on the axis
-                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                     + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_x_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
               else ! not axisym
-                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                     + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_x_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
+
+              rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
+                                               + weight * rhol * (K_x_store(i,j,ispec_PML))
               rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
 
             else if (region_CPML(ispec) == CPML_XZ) then
               if (AXISYM) then  ! This corner can't be on the axis
-                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                     + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) &
-                     * (K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
               else ! not axisym
-                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                     + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
+
+              rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
+                                               + weight * rhol * (K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML))
               rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
 
             else if (region_CPML(ispec) == CPML_Z_ONLY) then
               if (AXISYM) then
                 if (is_on_the_axis(ispec)) then
-                  if (is_on_the_axis(ispec) .and. i == 1) then ! First GLJ point
+                  if (i == 1) then ! First GLJ point
                     xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
-                    rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                       + xxi*wxglj(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_z_store(i,j,ispec_PML))
+                    weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
                   else
-                    rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                       + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_z_store(i,j,ispec_PML))
+                    weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
                   endif
                 else ! not on the axis
-                  rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                     + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_z_store(i,j,ispec_PML))
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                 endif
               else ! not axisym
-                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                     + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (K_z_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
+
+              rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
+                                               + weight * rhol * (K_z_store(i,j,ispec_PML))
               rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
             endif
 
@@ -202,48 +206,46 @@
               ! Newmark
               if (region_CPML(ispec) == CPML_X_ONLY) then
                 if (AXISYM) then  ! This PML can't be on the axis
-                   rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                        + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (d_x_store(i,j,ispec_PML) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                 else ! not axisym
-                   rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                        + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (d_x_store(i,j,ispec_PML) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
                 endif
+
+                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
+                                                 + weight * rhol * (d_x_store(i,j,ispec_PML) * deltatover2)
                 rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
 
               else if (region_CPML(ispec) == CPML_XZ) then
                 if (AXISYM) then  ! This corner can't be on the axis
-                   rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob)  &
-                        + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) &
-                        * ((d_x_store(i,j,ispec_PML)*k_z_store(i,j,ispec_PML) + &
-                            d_z_store(i,j,ispec_PML)*k_x_store(i,j,ispec_PML)) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                 else ! not axisym
-                   rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                        + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) &
-                        * ((d_x_store(i,j,ispec_PML)*k_z_store(i,j,ispec_PML) + &
-                            d_z_store(i,j,ispec_PML)*k_x_store(i,j,ispec_PML)) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
                 endif
+
+                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob)  &
+                                                 + weight * rhol &
+                                                 * ((d_x_store(i,j,ispec_PML)*k_z_store(i,j,ispec_PML) + &
+                                                     d_z_store(i,j,ispec_PML)*k_x_store(i,j,ispec_PML)) * deltatover2)
                 rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
 
               else if (region_CPML(ispec) == CPML_Z_ONLY) then
                 if (AXISYM) then
                   if (is_on_the_axis(ispec)) then
-                    if (is_on_the_axis(ispec) .and. i == 1) then ! First GLJ point
+                    if (i == 1) then ! First GLJ point
                       xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
-                      rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                         + xxi*wxglj(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (d_z_store(i,j,ispec_PML)* deltatover2)
+                      weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
                     else
-                      rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                         + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)*rhol*jacobian(i,j,ispec) &
-                         * (d_z_store(i,j,ispec_PML)* deltatover2)
+                      weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
                     endif
                   else ! not on the axis
-                    rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                         + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (d_z_store(i,j,ispec_PML)* deltatover2)
+                    weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                   endif
                 else ! not axisym
-                  rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                       + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec) * (d_z_store(i,j,ispec_PML)* deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
                 endif
+
+                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
+                                                 + weight * rhol * (d_z_store(i,j,ispec_PML)* deltatover2)
                 rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
               endif
             endif ! Newmark
@@ -252,25 +254,23 @@
             ! elastic no PML
             if (AXISYM) then
               if (is_on_the_axis(ispec)) then
-                if (is_on_the_axis(ispec) .and. i == 1) then
+                if (i == 1) then
                   ! First GLJ point
                   xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
-                  rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                      + xxi*wxglj(i)*wzgll(j)*rhol*jacobian(i,j,ispec)
+                  weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
                 else
-                  rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                      + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)*rhol*jacobian(i,j,ispec)
+                  weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
                 endif
               else
                 ! not on the axis
-                rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                    + coord(1,iglob)*wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec)
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
               endif
             else
               ! not axisym
-              rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) &
-                      + wxgll(i)*wzgll(j)*rhol*jacobian(i,j,ispec)
+              weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
             endif
+
+            rmass_inverse_elastic(1,iglob) = rmass_inverse_elastic(1,iglob) + weight * rhol
             rmass_inverse_elastic(2,iglob) = rmass_inverse_elastic(1,iglob)
           endif
 
@@ -287,101 +287,86 @@
             ! mass matrix contribution for PML
             if (region_CPML(ispec) == CPML_X_ONLY) then
               if (AXISYM) then   !! ABAB: This PML cannot be on the axis: it is a right PML
-                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                     + coord(1,iglob)*wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                       * (K_x_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
               else ! not axisym
-                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                     + wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                       * (K_x_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
+
+              rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
+                                              + weight / kappal_relaxed * (K_x_store(i,j,ispec_PML))
 
             else if (region_CPML(ispec) == CPML_XZ) then
               if (AXISYM) then   !! ABAB: This corner cannot be on the axis
-                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                     + coord(1,iglob)*wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                       * (K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
               else ! not axisym
-                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                  + wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                    * (K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML))
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
+
+              rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
+                                              + weight / kappal_relaxed * (K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML))
 
             else if (region_CPML(ispec) == CPML_Z_ONLY) then
               if (AXISYM) then
                 if (is_on_the_axis(ispec)) then
-                  if (is_on_the_axis(ispec) .and. i == 1) then ! First GLJ point
+                  if (i == 1) then ! First GLJ point
                     xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
-                    rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                          + xxi*wxglj(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                            * (K_z_store(i,j,ispec_PML))
+                    weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
                   else
-                    rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                          + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)/kappal_relaxed*jacobian(i,j,ispec) &
-                            * (K_z_store(i,j,ispec_PML))
+                    weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
                   endif
                 else ! not on the axis
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                         + coord(1,iglob)*wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                           * (K_z_store(i,j,ispec_PML))
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                 endif
               else ! not axisym
-                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                     + wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                       * (K_z_store(i,j,ispec_PML))
-
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
+
+              rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
+                                              + weight / kappal_relaxed * (K_z_store(i,j,ispec_PML))
             endif
 
             ! adds additional Newmark term (dt/2 * C) to mass matrix for stabilization
             if (time_stepping_scheme == 1) then
               if (region_CPML(ispec) == CPML_X_ONLY) then
                 if (AXISYM) then   !! ABAB: This PML cannot be on the axis: it is a right PML
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                       + coord(1,iglob)*wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                         * (d_x_store(i,j,ispec_PML) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                 else ! not axisym
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                       + wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                         * (d_x_store(i,j,ispec_PML) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
                 endif
+
+                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
+                                                + weight / kappal_relaxed * (d_x_store(i,j,ispec_PML) * deltatover2)
 
               else if (region_CPML(ispec) == CPML_XZ) then
                 if (AXISYM) then   !! ABAB: This corner cannot be on the axis
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                       + coord(1,iglob)*wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                         * ((d_x_store(i,j,ispec_PML)*k_z_store(i,j,ispec_PML) &
-                           + d_z_store(i,j,ispec_PML)*k_x_store(i,j,ispec_PML)) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                 else ! not axisym
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                       + wxgll(i)*wzgll(j)/ kappal_relaxed*jacobian(i,j,ispec) &
-                         * ((d_x_store(i,j,ispec_PML)*k_z_store(i,j,ispec_PML) &
-                           + d_z_store(i,j,ispec_PML)*k_x_store(i,j,ispec_PML)) * deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
                 endif
+
+                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
+                                                + weight / kappal_relaxed &
+                                                * ((d_x_store(i,j,ispec_PML)*k_z_store(i,j,ispec_PML) &
+                                                  + d_z_store(i,j,ispec_PML)*k_x_store(i,j,ispec_PML)) * deltatover2)
 
               else if (region_CPML(ispec) == CPML_Z_ONLY) then
                 if (AXISYM) then
                   if (is_on_the_axis(ispec)) then
-                    if (is_on_the_axis(ispec) .and. i == 1) then ! First GLJ point
+                    if (i == 1) then ! First GLJ point
                       xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
-                      rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                         + xxi*wxglj(i)*wzgll(j)/kappal_relaxed*jacobian(i,j,ispec) &
-                           * (d_z_store(i,j,ispec_PML)* deltatover2)
+                      weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
                     else
-                      rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                         + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)/kappal_relaxed*jacobian(i,j,ispec) &
-                           * (d_z_store(i,j,ispec_PML)* deltatover2)
+                      weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
                     endif
                   else ! not on the axis
-                    rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                         + coord(1,iglob)*wxgll(i)*wzgll(j)/kappal_relaxed*jacobian(i,j,ispec) &
-                           * (d_z_store(i,j,ispec_PML)* deltatover2)
+                    weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
                   endif
                 else ! not axisym
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                       + wxgll(i)*wzgll(j)/kappal_relaxed*jacobian(i,j,ispec) &
-                         * (d_z_store(i,j,ispec_PML)* deltatover2)
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
                 endif
+
+                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
+                                                + weight / kappal_relaxed * (d_z_store(i,j,ispec_PML)* deltatover2)
               endif
             endif ! Newmark
 
@@ -390,74 +375,53 @@
             ! acoustic no PML
             if (AXISYM) then
               if (is_on_the_axis(ispec)) then
-                if (is_on_the_axis(ispec) .and. i == 1) then
+                if (i == 1) then
                   ! First GLJ point
                   xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                      + xxi*wxglj(i)*wzgll(j)*jacobian(i,j,ispec) / kappal_relaxed
-
-                  if (ATTENUATION_VISCOACOUSTIC) then
-                    ! loop over relaxation mechanisms
-                    do i_sls = 1,N_SLS
-                      phinu1 = 1.0
-                      if (time_stepping_scheme > 1) phinu1 = phi_nu1(i,j,ispec,i_sls)
-                      rmass_inverse_e1(iglob,i_sls) = rmass_inverse_e1(iglob,i_sls) &
-                         + xxi*wxglj(i)*wzgll(j)*jacobian(i,j,ispec) / phinu1
-                    enddo
-                  endif
-
+                  weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
                 else
-                  rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                      + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)*jacobian(i,j,ispec) / kappal_relaxed
-
-                  if (ATTENUATION_VISCOACOUSTIC) then
-                    ! loop over relaxation mechanisms
-                    do i_sls = 1,N_SLS
-                      phinu1 = 1.
-                      if (time_stepping_scheme > 1) phinu1 = phi_nu1(i,j,ispec,i_sls)
-                      rmass_inverse_e1(iglob,i_sls) = rmass_inverse_e1(iglob,i_sls) &
-                         + coord(1,iglob)/(xiglj(i)+ONE)*wxglj(i)*wzgll(j)*jacobian(i,j,ispec) / phinu1
-                    enddo
-                  endif
-
+                  weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
                 endif
               else
                 ! not on the axis
-                rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                    + coord(1,iglob)*wxgll(i)*wzgll(j)*jacobian(i,j,ispec) / kappal_relaxed
-
-                if (ATTENUATION_VISCOACOUSTIC) then
-                  ! loop over relaxation mechanisms
-                  do i_sls = 1,N_SLS
-                    phinu1 = 1.0
-                    if (time_stepping_scheme > 1) phinu1 = phi_nu1(i,j,ispec,i_sls)
-                    rmass_inverse_e1(iglob,i_sls) = rmass_inverse_e1(iglob,i_sls) &
-                       + coord(1,iglob)*wxgll(i)*wzgll(j)*jacobian(i,j,ispec) / phinu1
-                  enddo
-                endif
-
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
               endif
             else
               ! not axisym
-              rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) &
-                   + wxgll(i)*wzgll(j)*jacobian(i,j,ispec) / kappal_relaxed
+              weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
+            endif
 
-              if (ATTENUATION_VISCOACOUSTIC) then
-                ! loop over relaxation mechanisms
-                do i_sls = 1,N_SLS
-                  phinu1 = 1.0
-                  if (time_stepping_scheme > 1) phinu1 = phi_nu1(i,j,ispec,i_sls)
-                  rmass_inverse_e1(iglob,i_sls) = rmass_inverse_e1(iglob,i_sls) &
-                       + wxgll(i)*wzgll(j)*jacobian(i,j,ispec) / phinu1
-                enddo
+            rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + weight / kappal_relaxed
+
+            ! attenuation
+            if (ATTENUATION_VISCOACOUSTIC) then
+              if (AXISYM) then
+                if (is_on_the_axis(ispec)) then
+                  if (i == 1) then
+                    xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+                    weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * xxi
+                  else
+                    weight = wxglj(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob) / (xiglj(i) + ONE)
+                  endif
+                else
+                  weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * coord(1,iglob)
+                endif
+              else
+                weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
               endif
 
+              ! loop over relaxation mechanisms
+              do i_sls = 1,N_SLS
+                phinu1 = 1.0
+                if (time_stepping_scheme > 1) phinu1 = phi_nu1(i,j,ispec,i_sls)
+                rmass_inverse_e1(iglob,i_sls) = rmass_inverse_e1(iglob,i_sls) + weight / phinu1
+              enddo
             endif
 
           endif
 
         else if (ispec_is_electromagnetic(ispec)) then
-         ! electromagnetic medium
+          ! electromagnetic medium
 
           !!! PML NOT WORKING YET !!!
           this_element_has_PML = .false.
@@ -485,30 +449,29 @@
           taus_z = Qs33_electromagnetic(kmato(ispec)) / (2.d0*pi*f0_electromagnetic)
 
           if (ATTENUATION_PERMITTIVITY .and. Qe11_electromagnetic(kmato(ispec)) < 90.d0 ) then
-          ! high frequency, with memory variables
-          perm(1) = permlxx * taue_x/taud_x
-          perm(2) = permlzz * taue_z/taud_z
+            ! high frequency, with memory variables
+            perm(1) = permlxx * taue_x/taud_x
+            perm(2) = permlzz * taue_z/taud_z
           else
-          perm(1) = permlxx
-          perm(2) = permlzz
+            perm(1) = permlxx
+            perm(2) = permlzz
           endif
 
           if (ATTENUATION_CONDUCTIVITY) then
-          cond(1) = condlxx * taus_x
-          cond(2) = condlzz * taus_z
+            cond(1) = condlxx * taus_x
+            cond(2) = condlzz * taus_z
           else
-          cond(1) = 0.d0
-          cond(2) = 0.d0
+            cond(1) = 0.d0
+            cond(2) = 0.d0
           endif
 
           ! effective permeabilities
           eperml(:) = perm(:) + cond(:)
 
-          rmass_inverse_electromagnetic(1,iglob) = rmass_inverse_electromagnetic(1,iglob) &
-                  + wxgll(i)*wzgll(j)*eperml(1)*jacobian(i,j,ispec)
-          rmass_inverse_electromagnetic(2,iglob) = rmass_inverse_electromagnetic(2,iglob) &
-                  + wxgll(i)*wzgll(j)*eperml(2)*jacobian(i,j,ispec)
+          weight = wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
 
+          rmass_inverse_electromagnetic(1,iglob) = rmass_inverse_electromagnetic(1,iglob) + weight * eperml(1)
+          rmass_inverse_electromagnetic(2,iglob) = rmass_inverse_electromagnetic(2,iglob) + weight * eperml(2)
        else
           call stop_the_code('Invalid element type found in routine invert_mass_matrix_init()')
        endif
@@ -529,6 +492,11 @@
   if (STACEY_ABSORBING_CONDITIONS .and. time_stepping_scheme == 1) then
     ! Newmark scheme contribution to mass matrix
     call invert_mass_matrix_init_Stacey()
+  endif
+
+  ! adds acoustic gravity free surface contribution to mass matrix
+  if (GRAVITY) then
+    call prepare_mass_matrix_acoustic_gravity()
   endif
 
   end subroutine invert_mass_matrix_init
@@ -560,6 +528,8 @@
                          time_stepping_scheme,P_SV,STACEY_ABSORBING_CONDITIONS,ATTENUATION_PERMITTIVITY,ATTENUATION_CONDUCTIVITY, &
                          Qe11_electromagnetic,Qe33_electromagnetic,Qs11_electromagnetic,Qs33_electromagnetic,f0_electromagnetic
 
+  ! axisymmetry
+  use specfem_par, only: AXISYM,is_on_the_axis,coord,xiglj,wxglj
 
   implicit none
 
@@ -570,8 +540,9 @@
   real(kind=CUSTOM_REAL) :: rho_vp,rho_vs
   real(kind=CUSTOM_REAL) :: nx,nz,vx,vy,vz,vn,tx,ty,tz
   real(kind=CUSTOM_REAL) :: weight,xxi,zxi,xgamma,zgamma,jacobian1D
+  real(kind=CUSTOM_REAL) :: r_xiplus1
 
- ! electromagnetic parameters
+  ! electromagnetic parameters
   double precision :: permlxx,permlzz,condlxx,condlzz,two_inv_magpermeability
   double precision :: cpxsquare,cpzsquare
   double precision, dimension(2):: econdl,eperml
@@ -612,6 +583,8 @@
             nz = + xgamma / jacobian1D
 
             weight = jacobian1D * wzgll(j)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral
+            if (AXISYM) weight = weight * coord(1,iglob)
 
             ! Clayton-Engquist condition if elastic
             if (P_SV) then
@@ -656,6 +629,8 @@
             nz = - xgamma / jacobian1D
 
             weight = jacobian1D * wzgll(j)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral
+            if (AXISYM) weight = weight * coord(1,iglob)
 
             ! Clayton-Engquist condition if elastic
             if (P_SV) then
@@ -702,6 +677,22 @@
             nz = - xxi / jacobian1D
 
             weight = jacobian1D * wxgll(i)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral
+            if (AXISYM) then
+              ! using GLJ quadrature along the radius for elements on the axis
+              if (is_on_the_axis(ispec)) then
+                ! axial elements are always rotated by the mesher to make sure it is their i == 1 edge that is on the axis
+                if (i == 1) then
+                  ! first GLJ point: limit of r/(1+xi) at the axis
+                  r_xiplus1 = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+                else
+                  r_xiplus1 = coord(1,iglob) / (xiglj(i) + ONE)
+                endif
+                weight = jacobian1D * wxglj(i) * r_xiplus1
+              else
+                weight = weight * coord(1,iglob)
+              endif
+            endif
 
             ! Clayton-Engquist condition if elastic
             if (P_SV) then
@@ -748,6 +739,22 @@
             nz = + xxi / jacobian1D
 
             weight = jacobian1D * wxgll(i)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral
+            if (AXISYM) then
+              ! using GLJ quadrature along the radius for elements on the axis
+              if (is_on_the_axis(ispec)) then
+                ! axial elements are always rotated by the mesher to make sure it is their i == 1 edge that is on the axis
+                if (i == 1) then
+                  ! first GLJ point: limit of r/(1+xi) at the axis
+                  r_xiplus1 = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+                else
+                  r_xiplus1 = coord(1,iglob) / (xiglj(i) + ONE)
+                endif
+                weight = jacobian1D * wxglj(i) * r_xiplus1
+              else
+                weight = weight * coord(1,iglob)
+              endif
+            endif
 
             ! Clayton-Engquist condition if elastic
             if (P_SV) then
@@ -799,7 +806,10 @@
             xgamma = - xiz(i,j,ispec) * jacobian(i,j,ispec)
             zgamma = + xix(i,j,ispec) * jacobian(i,j,ispec)
             jacobian1D = sqrt(xgamma**2 + zgamma**2)
+
             weight = jacobian1D * wzgll(j)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral
+            if (AXISYM) weight = weight * coord(1,iglob)
 
             rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + deltatover2*weight/rho_vp
           enddo
@@ -817,7 +827,10 @@
             xgamma = - xiz(i,j,ispec) * jacobian(i,j,ispec)
             zgamma = + xix(i,j,ispec) * jacobian(i,j,ispec)
             jacobian1D = sqrt(xgamma**2 + zgamma**2)
+
             weight = jacobian1D * wzgll(j)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral
+            if (AXISYM) weight = weight * coord(1,iglob)
 
             rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + deltatover2*weight/rho_vp
           enddo
@@ -838,7 +851,23 @@
             xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
             zxi = - gammax(i,j,ispec) * jacobian(i,j,ispec)
             jacobian1D = sqrt(xxi**2 + zxi**2)
+
             weight = jacobian1D * wxgll(i)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral,
+            if (AXISYM) then
+              ! using GLJ quadrature along the radius for elements on the axis
+              if (is_on_the_axis(ispec)) then
+                if (i == 1) then
+                  ! first GLJ point: limit of r/(1+xi) at the axis
+                  r_xiplus1 = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+                else
+                  r_xiplus1 = coord(1,iglob) / (xiglj(i) + ONE)
+                endif
+                weight = jacobian1D * wxglj(i) * r_xiplus1
+              else
+                weight = weight * coord(1,iglob)
+              endif
+            endif
 
             rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + deltatover2*weight/rho_vp
           enddo
@@ -859,7 +888,23 @@
             xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
             zxi = - gammax(i,j,ispec) * jacobian(i,j,ispec)
             jacobian1D = sqrt(xxi**2 + zxi**2)
+
             weight = jacobian1D * wxgll(i)
+            ! axisymmetry: adds cylindrical metric factor r to the boundary integral,
+            if (AXISYM) then
+              ! using GLJ quadrature along the radius for elements on the axis
+              if (is_on_the_axis(ispec)) then
+                if (i == 1) then
+                  ! first GLJ point: limit of r/(1+xi) at the axis
+                  r_xiplus1 = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+                else
+                  r_xiplus1 = coord(1,iglob) / (xiglj(i) + ONE)
+                endif
+                weight = jacobian1D * wxglj(i) * r_xiplus1
+              else
+                weight = weight * coord(1,iglob)
+              endif
+            endif
 
             rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + deltatover2*weight/rho_vp
           enddo
@@ -1047,6 +1092,200 @@
   endif ! any_electromagnetic
 
   end subroutine invert_mass_matrix_init_Stacey
+
+!
+!-------------------------------------------------------------------------------------------------
+!
+
+  subroutine prepare_mass_matrix_acoustic_gravity()
+
+! adds the linearized free-surface gravity contribution to the acoustic mass matrix
+
+  use constants, only: IMAIN,CUSTOM_REAL,NGLLX,NGLLZ,ONE,ZERO,TINYVAL
+
+  use specfem_par, only: myrank,ibool, &
+                         nelem_acoustic_surface,acoustic_surface, &
+                         rhostore,jacobian,xix,xiz,gammax,gammaz,wxgll,wzgll, &
+                         rmass_inverse_acoustic, &
+                         ispec_is_acoustic, &
+                         AXISYM,is_on_the_axis,coord,wxglj,xiglj, &
+                         ACOUSTIC_SIMULATION
+
+  use specfem_par, only: PML_BOUNDARY_CONDITIONS,ispec_is_PML,spec_to_PML,region_CPML,K_x_store,K_z_store, &
+                         PML_acoustic_M_gravity
+  use constants, only: CPML_X_ONLY,CPML_Z_ONLY,CPML_XZ
+
+  use shared_parameters, only: GRAVITY,GRAVITY_CONST,GRAVITY_MODAL_FILTER
+
+  implicit none
+
+  ! local parameters
+  integer :: ispec_acoustic_surface,ispec,ispec_PML
+  integer :: ixmin,ixmax,izmin,izmax
+  integer :: i,j,iglob
+  double precision :: gravityl,rhol,weight,M_g
+  real(kind=CUSTOM_REAL) :: xxi,zxi,xgamma,zgamma,jacobian1D,r_xiplus1
+
+  ! checks if anything to do
+  if (.not. GRAVITY) return
+  if (.not. ACOUSTIC_SIMULATION) return
+
+  ! user output
+  if (myrank == 0) then
+    write(IMAIN,*) "  adding acoustic gravity free surface to mass matrix"
+    call flush_IMAIN()
+  endif
+
+  ! check non-zero gravity
+  gravityl = dabs(GRAVITY_CONST)
+
+  ! user output
+  if (myrank == 0) then
+    if (gravityl < TINYVAL) then
+      write(IMAIN,*) "  warning: using zero gravity"
+      call flush_IMAIN()
+    endif
+  endif
+
+  ! loop over acoustic free surface elements
+  do ispec_acoustic_surface = 1, nelem_acoustic_surface
+    ispec = acoustic_surface(1,ispec_acoustic_surface)
+
+    ! acoustic domains only
+    if (.not. ispec_is_acoustic(ispec)) cycle
+
+    ixmin = acoustic_surface(2,ispec_acoustic_surface)
+    ixmax = acoustic_surface(3,ispec_acoustic_surface)
+    izmin = acoustic_surface(4,ispec_acoustic_surface)
+    izmax = acoustic_surface(5,ispec_acoustic_surface)
+
+    ! skip single point nodes
+    if (ixmin == ixmax .and. izmin == izmax) cycle
+
+    ! note: linearized dynamic free surface has a boundary term:
+    !         int_Gamma chi_ddot w / (rho g) dGamma
+    !       which is added as a positive contribution to the acoustic mass matrix:
+    !         M = M_V + M_g
+    !       for GLL nodes on the free surface.
+    !       in a weak form, M_g term is: weight * jacobian1D / (rho g)
+    !
+    if (izmin == izmax) then
+      ! horizontal edge (ITOP or IBOTTOM)
+      j = izmin
+      do i = ixmin, ixmax
+        iglob = ibool(i,j,ispec)
+
+        xxi = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+        zxi = - gammax(i,j,ispec) * jacobian(i,j,ispec)
+        jacobian1D = sqrt(xxi**2 + zxi**2)
+
+        weight = wxgll(i) * jacobian1D
+        if (AXISYM) then
+          if (is_on_the_axis(ispec)) then
+            if (i == 1) then
+              r_xiplus1 = + gammaz(i,j,ispec) * jacobian(i,j,ispec)
+            else
+              r_xiplus1 = coord(1,iglob) / (xiglj(i) + ONE)
+            endif
+            weight = wxglj(i) * jacobian1D * r_xiplus1
+          else
+            weight = weight * coord(1,iglob)
+          endif
+        endif
+
+        rhol = dble(rhostore(i,j,ispec))
+        if (rhol <= 0.d0) call exit_MPI(myrank,'zero density on acoustic free surface')
+
+        ! M_g term: weight_gll * jacobian1D / (rho g)
+        if (gravityl < TINYVAL) then
+          ! zero gravity
+          M_g = 0.d0
+        else
+          M_g = weight / (rhol * gravityl)
+        endif
+
+        ! stores contribution for PML
+        if (PML_BOUNDARY_CONDITIONS) then
+          if (ispec_is_PML(ispec)) then
+            ispec_PML = spec_to_PML(ispec)
+
+            ! stores "pure" M_g contribution for PML routine `pml_compute_accel_contribution_acoustic()`
+            PML_acoustic_M_gravity(i,j,ispec_PML) = PML_acoustic_M_gravity(i,j,ispec_PML) + real(M_g, kind=CUSTOM_REAL)
+
+            ! adding PML scaling factor for mass matrix assembly
+            select case(region_CPML(ispec))
+            case (CPML_X_ONLY)
+              M_g = M_g * K_x_store(i,j,ispec_PML)
+            case (CPML_XZ)
+              M_g = M_g * K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML)
+            case (CPML_Z_ONLY)
+              M_g = M_g * K_z_store(i,j,ispec_PML)
+            end select
+          endif
+        endif
+
+        ! add M_g term to mass matrix
+        rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + real(M_g, kind=CUSTOM_REAL)
+      enddo
+
+    else if (ixmin == ixmax) then
+      ! vertical edge (ILEFT or IRIGHT)
+      i = ixmin
+      do j = izmin, izmax
+        iglob = ibool(i,j,ispec)
+
+        xgamma = - xiz(i,j,ispec) * jacobian(i,j,ispec)
+        zgamma = + xix(i,j,ispec) * jacobian(i,j,ispec)
+        jacobian1D = sqrt(xgamma**2 + zgamma**2)
+
+        weight = wzgll(j) * jacobian1D
+        if (AXISYM) weight = weight * coord(1,iglob)
+
+        rhol = dble(rhostore(i,j,ispec))
+        if (rhol <= 0.d0) call exit_MPI(myrank,'zero density on acoustic free surface')
+
+        ! M_g term: weight_gll * jacobian1D / (rho g)
+        if (gravityl < TINYVAL) then
+          ! zero gravity
+          M_g = 0.d0
+        else
+          M_g = weight / (rhol * gravityl)
+        endif
+
+        ! stores contribution for PML
+        if (PML_BOUNDARY_CONDITIONS) then
+          if (ispec_is_PML(ispec)) then
+            ispec_PML = spec_to_PML(ispec)
+
+            ! stores "pure" M_g contribution for PML routine `pml_compute_accel_contribution_acoustic()`
+            PML_acoustic_M_gravity(i,j,ispec_PML) = PML_acoustic_M_gravity(i,j,ispec_PML) + real(M_g, kind=CUSTOM_REAL)
+
+            ! adding PML scaling factor for mass matrix assembly
+            select case(region_CPML(ispec))
+            case (CPML_X_ONLY)
+              M_g = M_g * K_x_store(i,j,ispec_PML)
+            case (CPML_XZ)
+              M_g = M_g * K_x_store(i,j,ispec_PML) * K_z_store(i,j,ispec_PML)
+            case (CPML_Z_ONLY)
+              M_g = M_g * K_z_store(i,j,ispec_PML)
+            end select
+          endif
+        endif
+
+        ! adds M_g term to mass matrix
+        rmass_inverse_acoustic(iglob) = rmass_inverse_acoustic(iglob) + real(M_g, kind=CUSTOM_REAL)
+      enddo
+
+    endif
+
+  enddo
+
+  ! initializes acoustic gravity modal filter
+  if (GRAVITY_MODAL_FILTER) then
+    call init_acoustic_gravity_modal_filter()
+  endif
+
+  end subroutine prepare_mass_matrix_acoustic_gravity
 
 !
 !-------------------------------------------------------------------------------------------------

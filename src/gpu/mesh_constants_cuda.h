@@ -403,6 +403,11 @@ typedef struct mesh_ {
   int source_is_moving;
   int p_sv;
 
+  // gravity
+  // note: only a constant gravity is supported, acting in (negative) z-direction
+  int gravity;
+  realw gravity_const;
+
   // ------------------------------------------------------------------ //
   // GLL points & weights
   // ------------------------------------------------------------------ //
@@ -586,6 +591,8 @@ typedef struct mesh_ {
   realw* d_rmemory_acoustic_dux_dz2;
   realw* d_rmemory_pot_acoustic;
   realw* d_rmemory_pot_acoustic2;
+
+  realw* d_PML_acoustic_M_gravity;
 
   int pml_nglob_abs_acoustic;
   int* d_pml_abs_points_acoustic;

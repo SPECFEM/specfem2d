@@ -6,9 +6,12 @@ config.log
 config.status
 /Makefile
 
+setup/config.fh
 setup/config.h
 setup/constants.h
+setup/constants_tomography.h
 setup/precision.h
+setup/version.fh
 
 # Scotch files
 external_libs/scotch_5.1.12b/src/Makefile.inc

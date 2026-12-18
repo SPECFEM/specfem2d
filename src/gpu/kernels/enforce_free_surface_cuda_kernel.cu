@@ -34,14 +34,14 @@
 */
 
 
-__global__ void enforce_free_surface_cuda_kernel(realw_p potential_acoustic,
-                                                 realw_p potential_dot_acoustic,
-                                                 realw_p potential_dot_dot_acoustic,
-                                                 const int num_free_surface_faces,
-                                                 const int* free_surface_ispec,
-                                                 const int* free_surface_ijk,
-                                                 const int* d_ibool,
-                                                 const int* ispec_is_acoustic) {
+__global__ void enforce_acoustic_free_surface_cuda_kernel(realw_p potential_acoustic,
+                                                          realw_p potential_dot_acoustic,
+                                                          realw_p potential_dot_dot_acoustic,
+                                                          const int num_free_surface_faces,
+                                                          const int* free_surface_ispec,
+                                                          const int* free_surface_ijk,
+                                                          const int* d_ibool,
+                                                          const int* ispec_is_acoustic) {
   // gets spectral element face id
   int iface = blockIdx.x + gridDim.x*blockIdx.y;
 

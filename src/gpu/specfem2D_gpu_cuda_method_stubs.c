@@ -291,8 +291,8 @@ void FC_FUNC_(compute_stacey_viscoelastic_cuda,
 // src/gpu/enforce_acoustic_free_surface_cuda.cu
 //
 
-void FC_FUNC_(acoustic_enforce_free_surf_cuda,
-              ACOUSTIC_ENFORCE_FREE_SURF_CUDA)(long* Mesh_pointer,int* compute_wavefield_1,int* compute_wavefield_2) {}
+void FC_FUNC_(enforce_acoustic_free_surface_cuda,
+              ENFORCE_ACOUSTIC_FREE_SURFACE_CUDA)(long* Mesh_pointer,int* compute_wavefield_1,int* compute_wavefield_2) {}
 
 
 //
@@ -358,6 +358,7 @@ void FC_FUNC_(prepare_constants_device,
                                         realw * h_cosrot,realw * h_sinrot,
                                         int* SIMULATION_TYPE,
                                         int* P_SV,
+                                        int* GRAVITY, realw* GRAVITY_CONST,
                                         int* nspec_acoustic, int* nspec_elastic,
                                         int* ispec_is_acoustic, int* ispec_is_elastic,
                                         int* h_myrank,
@@ -439,7 +440,8 @@ void FC_FUNC_(prepare_pml_device,
                                   int* h_PML_abs_points_elastic,
                                   int* ACOUSTIC_SIMULATION,
                                   realw* rhostore,
-                                  int* h_num_fluid_solid_edges){}
+                                  int* h_num_fluid_solid_edges,
+                                  realw* PML_acoustic_M_gravity){}
 
 void FC_FUNC_(prepare_stacey_device,
               PREPARE_STACEY_DEVICE)(long* Mesh_pointer,

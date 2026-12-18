@@ -106,6 +106,7 @@ void FC_FUNC_(prepare_constants_device,
                                         realw * h_cosrot,realw * h_sinrot,
                                         int* SIMULATION_TYPE,
                                         int* P_SV,
+                                        int* GRAVITY, realw* GRAVITY_CONST,
                                         int* nspec_acoustic, int* nspec_elastic,
                                         int* ispec_is_acoustic, int* ispec_is_elastic,
                                         int* h_myrank,
@@ -134,6 +135,10 @@ void FC_FUNC_(prepare_constants_device,
   mp->pml_boundary_conditions = *PML_BOUNDARY_CONDITIONS;
   mp->save_forward = *SAVE_FORWARD;
   mp->p_sv = *P_SV;
+
+  // gravity (only constant gravity is supported, acting in negative z-direction)
+  mp->gravity = *GRAVITY;
+  mp->gravity_const = *GRAVITY_CONST;
 
   // safety check
   if (*h_NGLLX != NGLLX) {
@@ -871,7 +876,8 @@ void FC_FUNC_(prepare_pml_device,
                                   int* h_PML_abs_points_elastic,
                                   int* ACOUSTIC_SIMULATION,
                                   realw* rhostore,
-                                  int* h_num_fluid_solid_edges){
+                                  int* h_num_fluid_solid_edges,
+                                  realw* PML_acoustic_M_gravity){
 
   TRACE("prepare_PML_device");
 
@@ -926,6 +932,11 @@ void FC_FUNC_(prepare_pml_device,
     print_CUDA_error_if_any(cudaMemset(mp->d_rmemory_acoustic_dux_dz2,0,size_xz*sizeof(realw)),2007);
     print_CUDA_error_if_any(cudaMemset(mp->d_rmemory_pot_acoustic,0,size*sizeof(realw)),2007);
     print_CUDA_error_if_any(cudaMemset(mp->d_rmemory_pot_acoustic2,0,size_xz*sizeof(realw)),2007);
+
+    // for gravity free surface
+    if (mp->gravity) {
+      copy_todevice_realw((void**)&mp->d_PML_acoustic_M_gravity,PML_acoustic_M_gravity,size);
+    }
   }
 
   // elastic PML

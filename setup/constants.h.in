@@ -380,8 +380,8 @@
   integer, parameter :: IDOMAIN_ACOUSTIC    = 1
   integer, parameter :: IDOMAIN_ELASTIC     = 2
   integer, parameter :: IDOMAIN_POROELASTIC = 3
-  integer, parameter :: IDOMAIN_GRAVITOACOUSTIC = 4
-  integer, parameter :: IDOMAIN_ELECTROMAGNETIC = 5
+  integer, parameter :: IDOMAIN_ELECTROMAGNETIC = 4
+!  integer, parameter :: IDOMAIN_GRAVITOACOUSTIC = 5 -- not used yet
 
 
 !!-----------------------------------------------------------

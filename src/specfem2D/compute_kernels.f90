@@ -94,7 +94,7 @@
   use specfem_par_noise, only: sigma_kl
 
   ! AXISYM case
-  use specfem_par, only: AXISYM,is_on_the_axis,hprimeBar_xx,NGLJ
+  use specfem_par, only: AXISYM,is_on_the_axis,hprimeBar_xx,NGLJ,coord
 
   implicit none
 
@@ -106,6 +106,8 @@
   real(kind=CUSTOM_REAL) :: b_dux_dxl,b_duz_dxl,b_dux_dzl,b_duz_dzl
   real(kind=CUSTOM_REAL) :: dsxx,dsxz,dszz
   real(kind=CUSTOM_REAL) :: b_dsxx,b_dsxz,b_dszz
+  ! hoop strain
+  real(kind=CUSTOM_REAL) :: dstt,b_dstt
   real(kind=CUSTOM_REAL) :: rho_k_loc,kappa_k_loc,mu_k_loc
   real(kind=CUSTOM_REAL) :: c11_k_loc,c13_k_loc,c15_k_loc,c33_k_loc,c35_k_loc,c55_k_loc
   ! Jacobian matrix and determinant
@@ -180,22 +182,23 @@
 
           ! AXISYM case overwrite duz_dxl
           if (AXISYM) then
-            if (is_on_the_axis(ispec)) then
+            if (is_on_the_axis(ispec) .and. i == 1) then
               ! d_uz/dr=0 on the axis
-              if (i == 1) then
-                duz_dxl = 0._CUSTOM_REAL
-                b_duz_dxl = 0._CUSTOM_REAL
-              endif
+              duz_dxl = 0._CUSTOM_REAL
+              b_duz_dxl = 0._CUSTOM_REAL
             endif
           endif
 
+          ! see notes on the SPECFEM2D sensitivity kernels in doc/how_to/README_sensitivity_kernels_in_SPECFEM2D.md
+          !
           ! isotropic kernel contributions
           if (P_SV) then
             ! P-SV waves
-            !   K_kappa = - kappa int_0^T [ div(s^adj) div(s) ] dt
-            !   K_mu    = - 2 mu  int_0^T [ D^adj : D ] dt               (where D = 1/2[grad(s) + grad(s)^T] - 1/3 div(s) I )
+            !
             !
             ! the factors (- kappa dt) and (- 2 mu dt) will be added later in save_adjoint_kernels() routine
+
+            ! plane-strain components \epsilon = 1/2 [grad(s) + grad(s)^T]
             dsxx =  dux_dxl
             dsxz = HALF * (duz_dxl + dux_dzl)
             dszz =  duz_dzl
@@ -204,27 +207,80 @@
             b_dsxz = HALF * (b_duz_dxl + b_dux_dzl)
             b_dszz =  b_duz_dzl
 
-            kappa_k_loc = (dsxx + dszz) * (b_dsxx + b_dszz)
-            mu_k_loc = dsxx * b_dsxx + dszz * b_dszz + &
-                          2._CUSTOM_REAL * dsxz * b_dsxz - 1._CUSTOM_REAL/3._CUSTOM_REAL * kappa_k_loc
+            ! K_kappa has term [ div(s^adj) div(s) ]
+            if (AXISYM) then
+              ! adds hoop strain
+              if (is_on_the_axis(ispec)) then
+                if (i == 1) then
+                  ! First GLJ point
+                  ! hoop strain given by limit \epsilon_thetatheta = \partial_r s_r
+                  ! (r is the radial component, i.e. x-component)
+                  dstt = dsxx
+                  b_dstt = b_dsxx
+                else
+                  ! Not first GLJ point
+                  ! hoop strain given by \epsilon_thetatheta = s_r / r
+                  dstt = displ_elastic(1,ibool(i,j,ispec)) / coord(1,ibool(i,j,ispec))
+                  b_dstt = b_displ_elastic(1,ibool(i,j,ispec)) / coord(1,ibool(i,j,ispec))
+                endif
+              else
+                ! Not on the axis
+                ! hoop strain given by \epsilon_thetatheta = s_r / r
+                dstt = displ_elastic(1,ibool(i,j,ispec)) / coord(1,ibool(i,j,ispec))
+                b_dstt = b_displ_elastic(1,ibool(i,j,ispec)) / coord(1,ibool(i,j,ispec))
+              endif
+              ! [ div(s^adj) div(s) ] = (dsxx + dsthetatheta + dszz) * (b_dsxx + b_dsthetatheta + b_dszz)
+              kappa_k_loc = (dsxx + dstt + dszz) * (b_dsxx + b_dstt + b_dszz)
+            else
+              ! [ div(s^adj) div(s) ] = (dsxx + dszz) * (b_dsxx + b_dszz)
+              kappa_k_loc = (dsxx + dszz) * (b_dsxx + b_dszz)
+            endif
+
+            ! K_mu has the double-contraction of the deviatoric strain tensors
+            if (AXISYM) then
+              ! case: lambda = kappa - 2/3 mu
+              ! uses the 3 x 3 deviatoric strain with hoop strain component
+              mu_k_loc = dsxx * b_dsxx + dstt * b_dstt + dszz * b_dszz + 2._CUSTOM_REAL * dsxz * b_dsxz &
+                         - 1._CUSTOM_REAL/3._CUSTOM_REAL * kappa_k_loc
+            else
+              ! case: lambda = kappa - mu
+              ! uses the 2 x 2 deviatoric strain
+              !   D^adj : D = epsilon_xx^adj epsilon_xx + epsilon_zz^adj epsilon_zz + 2 epsilon_xz^adj epsilon_xz
+              !               - 1/2 (epsilon_xx^adj + epsilon_zz^adj)(epsilon_xx + epsilon_zz)
+              mu_k_loc = dsxx * b_dsxx + dszz * b_dszz + 2._CUSTOM_REAL * dsxz * b_dsxz &
+                         - 1._CUSTOM_REAL/2._CUSTOM_REAL * kappa_k_loc
+            endif
           else
             ! SH (membrane) waves
             !   K_kappa = 0
             !   K_mu    = - 2 mu  int_0^T [ D^adj : D ] dt
             ! where
-            !   D = 1/2[grad(s) + grad(s)^T] - 1/3 div(s) I       deviatoric strain
-            ! and the factor (- 2 mu dt) will be added later in save_adjoint_kernels() routine
+            !   D = 1/2[grad(s) + grad(s)^T] - 1/2 div(s) I      (deviatoric strain for lambda = kappa - mu definition)
             !
-            ! note:
-            !   D = [    dux_dx         1/2(dux_dy+duy_dx) 1/2(dux_dz+duz_dx)        [ 1/3 (dux_dx + duy_dy + duz_dz)
-            !        1/2(duy_dx+dux_dy)     duy_dy         1/2(duy_dz+duz_dy)     -         1/3 (dux_dx + duy_dy + duz_dz)
-            !        1/2(duz_dx+dux_dz) 1/2(duz_dy+duy_dz)     duz_dz   ]                       1/3 (dux_dx + duy_dy + duz_dx) ]
+            ! the factor (- 2 mu dt) will be added later in save_adjoint_kernels() routine
             !
             ! SH-waves: plane strain assumption ux==uz==0 and d/dy==0
-            !   D = [   0             1/2 duy_dx       0                   [
-            !          1/2 duy_dx       0             1/2 duy_dz       -             0
-            !           0             1/2 duy_dz       0                                     ]
             !
+            ! strain:
+            !   epsilon = [    dux_dx         1/2(dux_dy+duy_dx) 1/2(dux_dz+duz_dx)
+            !              1/2(duy_dx+dux_dy)     duy_dy         1/2(duy_dz+duz_dy)
+            !              1/2(duz_dx+dux_dz) 1/2(duz_dy+duy_dz)     duz_dz         ]
+            !
+            !           = [       0           1/2 duy_dx         0
+            !               1/2 duy_dx            0              1/2 duy_dz
+            !                     0           1/2 duy_dz         0                  ]
+            ! deviatoric strain:
+            !   D = [    dux_dx         1/2(dux_dy+duy_dx) 1/2(dux_dz+duz_dx)        [ 1/2 (dux_dx + duy_dy + duz_dz)
+            !        1/2(duy_dx+dux_dy)     duy_dy         1/2(duy_dz+duz_dy)     -    1/2 (dux_dx + duy_dy + duz_dz)
+            !        1/2(duz_dx+dux_dz) 1/2(duz_dy+duy_dz)     duz_dz   ]              1/2 (dux_dx + duy_dy + duz_dz) ]
+            !
+            !     = [   0               1/2 duy_dx         0
+            !          1/2 duy_dx       0                  1/2 duy_dz             -             0
+            !           0               1/2 duy_dz         0                                                          ]
+            !
+            ! the deviatoric strain D is traceless, thus
+            !  epsilon^adj : D = D^adj : D
+            ! and
             !  D^adj : D = sum_i sum_j D^adj_ij * D_ij
             !            = 1/2duy_dx^adj * 1/2duy_dx + 1/2duy_dx^adj * 1/2duy_dx
             !                + 1/2duy_dz^adj * 1/2duy_dz + 1/2duy_dz^adj * 1/2duy_dz
@@ -255,11 +311,9 @@
           if (ispec_is_anisotropic(ispec)) then
             c11_k_loc = dux_dxl*b_dux_dxl
             c13_k_loc = dux_dxl*b_duz_dzl + duz_dzl*b_dux_dxl
-            c15_k_loc = 2*(dux_dxl*HALF*(b_dux_dzl+b_duz_dxl)+&
-                           HALF*(dux_dzl+duz_dxl)*b_dux_dxl)
+            c15_k_loc = 2*(dux_dxl*HALF*(b_dux_dzl+b_duz_dxl) + HALF*(dux_dzl+duz_dxl)*b_dux_dxl)
             c33_k_loc = duz_dzl*b_duz_dzl
-            c35_k_loc = 2*(duz_dzl*HALF*(b_dux_dzl+b_duz_dxl)+&
-                           HALF*(dux_dzl+duz_dxl)*b_duz_dzl)
+            c35_k_loc = 2*(duz_dzl*HALF*(b_dux_dzl+b_duz_dxl) + HALF*(dux_dzl+duz_dxl)*b_duz_dzl)
             c55_k_loc = 4*HALF*(dux_dzl+duz_dxl)*HALF*(b_dux_dzl+b_duz_dxl)
 
             ! "primary" kernels
@@ -381,12 +435,10 @@
 
             ! AXISYM case overwrite dux_dxl
             if (AXISYM) then
-              if (is_on_the_axis(ispec)) then
+              if (is_on_the_axis(ispec) .and. i == 1) then
                 ! dchi/dr=rho * u_r=0 on the axis
-                if (i == 1) then
-                  accel_loc(1) = 0._CUSTOM_REAL
-                  b_displ_loc(1) = 0._CUSTOM_REAL
-                endif
+                accel_loc(1) = 0._CUSTOM_REAL
+                b_displ_loc(1) = 0._CUSTOM_REAL
               endif
             endif
 
@@ -585,9 +637,32 @@
 
         B_k_loc = (dsxx + dszz) *  (b_dsxx + b_dszz) * (H_biot - FOUR_THIRDS * mu_fr)
 
-        mufr_k_loc = (dsxx * b_dsxx + dszz * b_dszz + &
-                        2._CUSTOM_REAL * dszx_xz * b_dszx_xz - &
-                        1._CUSTOM_REAL/3._CUSTOM_REAL * (dsxx + dszz) * (b_dsxx + b_dszz) ) * mu_fr
+        ! note: see the derivation of the deviatoric strain for the 2D plane-strain case
+        !       in doc/how_to/README_sensitivity_kernels_in_SPECFEM2D.md
+        !
+        ! the 3x3 deviatoric strain is defined by:
+        !   D = 1/2 [grad(s) + grad(s)^T] - 1/3 div(s) I
+        !
+        ! Writing this out for the 2D plane-strain case, where the out-of-plane strain epsilon_yy is set to zero,
+        ! the components of D become:
+        !   D_xx = epsilon_xx - 1/3 (epsilon_xx + epsilon_zz) =  2/3 epsilon_xx - 1/3 epsilon_zz
+        !   D_yy = - 1/3 (epsilon_xx + epsilon_zz)            = -1/3 epsilon_xx - 1/3 epsilon_zz
+        !   D_zz = epsilon_zz - 1/3 (epsilon_xx + epsilon_zz) =  2/3 epsilon_zz - 1/3 epsilon_xx
+        !   D_xz = D_zx                                       = epsilon_xz
+        !
+        ! the double-contraction D^adj : D after some algebra becomes
+        !   D^adj : D = epsilon_xx^adj epsilon_xx - 1/3 epsilon_xx^adj epsilon_xx
+        !               + epsilon_zz^adj epsilon_zz - 1/3 epsilon_zz^adj epsilon_zz
+        !               - 1/3 epsilon_xx^adj epsilon_zz - 1/3 epsilon_zz^adj epsilon_xx
+        !               + 2 epsilon_xz^adj epsilon_xz
+        !             = epsilon_xx^adj epsilon_xx + epsilon_zz^adj epsilon_zz + 2 epsilon_xz^adj epsilon_xz
+        !               - 1/3 (epsilon_xx^adj epsilon_xx + epsilon_zz^adj epsilon_zz
+        !                      + epsilon_xx^adj epsilon_zz + epsilon_zz^adj epsilon_xx)
+        !             = epsilon_xx^adj epsilon_xx + epsilon_zz^adj epsilon_zz + 2 epsilon_xz^adj epsilon_xz
+        !               - 1/3 (epsilon_xx^adj + epsilon_zz^adj)(epsilon_xx + epsilon_zz)
+
+        mufr_k_loc = (dsxx * b_dsxx + dszz * b_dszz + 2._CUSTOM_REAL * dszx_xz * b_dszx_xz &
+                      - 1._CUSTOM_REAL/3._CUSTOM_REAL * (dsxx + dszz) * (b_dsxx + b_dszz) ) * mu_fr
 
         ! from older compute_forces_poro_solid ...
         !  iglob = ibool(i,j,ispec)

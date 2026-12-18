@@ -43,10 +43,10 @@
 /* ----------------------------------------------------------------------------------------------- */
 
 extern "C"
-void FC_FUNC_(acoustic_enforce_free_surf_cuda,
-              ACOUSTIC_ENFORCE_FREE_SURF_CUDA)(long* Mesh_pointer,int* compute_wavefield_1,int* compute_wavefield_2) {
+void FC_FUNC_(enforce_acoustic_free_surface_cuda,
+              ENFORCE_ACOUSTIC_FREE_SURFACE_CUDA)(long* Mesh_pointer,int* compute_wavefield_1,int* compute_wavefield_2) {
 
-  TRACE("acoustic_enforce_free_surf_cuda");
+  TRACE("enforce_acoustic_free_surf_cuda");
 
   Mesh* mp = (Mesh*)(*Mesh_pointer); //get mesh pointer out of fortran integer container
 
@@ -65,27 +65,27 @@ void FC_FUNC_(acoustic_enforce_free_surf_cuda,
 
   // sets potentials to zero at free surface
   if (*compute_wavefield_1) {
-  enforce_free_surface_cuda_kernel<<<grid,threads,0,mp->compute_stream>>>(mp->d_potential_acoustic,
-                                                                          mp->d_potential_dot_acoustic,
-                                                                          mp->d_potential_dot_dot_acoustic,
-                                                                          mp->num_free_surface_faces,
-                                                                          mp->d_free_surface_ispec,
-                                                                          mp->d_free_surface_ijk,
-                                                                          mp->d_ibool,
-                                                                          mp->d_ispec_is_acoustic);
+    enforce_acoustic_free_surface_cuda_kernel<<<grid,threads,0,mp->compute_stream>>>(mp->d_potential_acoustic,
+                                                                                     mp->d_potential_dot_acoustic,
+                                                                                     mp->d_potential_dot_dot_acoustic,
+                                                                                     mp->num_free_surface_faces,
+                                                                                     mp->d_free_surface_ispec,
+                                                                                     mp->d_free_surface_ijk,
+                                                                                     mp->d_ibool,
+                                                                                     mp->d_ispec_is_acoustic);
   }
   // for backward/reconstructed potentials
   if (*compute_wavefield_2) {
-    enforce_free_surface_cuda_kernel<<<grid,threads,0,mp->compute_stream>>>(mp->d_b_potential_acoustic,
-                                                                            mp->d_b_potential_dot_acoustic,
-                                                                            mp->d_b_potential_dot_dot_acoustic,
-                                                                            mp->num_free_surface_faces,
-                                                                            mp->d_free_surface_ispec,
-                                                                            mp->d_free_surface_ijk,
-                                                                            mp->d_ibool,
-                                                                            mp->d_ispec_is_acoustic);
+    enforce_acoustic_free_surface_cuda_kernel<<<grid,threads,0,mp->compute_stream>>>(mp->d_b_potential_acoustic,
+                                                                                     mp->d_b_potential_dot_acoustic,
+                                                                                     mp->d_b_potential_dot_dot_acoustic,
+                                                                                     mp->num_free_surface_faces,
+                                                                                     mp->d_free_surface_ispec,
+                                                                                     mp->d_free_surface_ijk,
+                                                                                     mp->d_ibool,
+                                                                                     mp->d_ispec_is_acoustic);
   }
 
-  GPU_ERROR_CHECKING ("enforce_free_surface_cuda");
+  GPU_ERROR_CHECKING ("enforce_acoustic_free_surface_cuda");
 }
 

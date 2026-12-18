@@ -1334,7 +1334,7 @@
   ! user output
   if (myrank == 0) then
     write(IMAIN,*) 'reading free surface information...'
-    write(IMAIN,*) '  number of acoustic free surface boundary elements = ',nelem_acoustic_surface
+    write(IMAIN,*) '  number of acoustic free surface boundary elements in this slice = ',nelem_acoustic_surface
     write(IMAIN,*)
     call flush_IMAIN()
   endif
