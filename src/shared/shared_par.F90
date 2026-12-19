@@ -173,7 +173,7 @@ module shared_input_parameters
 
   ! modal filter for acoustic gravity free surface
   logical :: GRAVITY_MODAL_FILTER = .false.
-  double precision :: GRAVITY_FILTER_WEIGHT = 1.0d0
+  double precision :: GRAVITY_MODAL_FILTER_WEIGHT = 1.0d0
 
   !#-----------------------------------------------------------------------------
   !#

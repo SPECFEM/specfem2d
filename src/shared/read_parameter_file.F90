@@ -127,7 +127,7 @@
     call bcast_all_singlel(GRAVITY)
     call bcast_all_singledp(GRAVITY_CONST)
     call bcast_all_singlel(GRAVITY_MODAL_FILTER)
-    call bcast_all_singledp(GRAVITY_FILTER_WEIGHT)
+    call bcast_all_singledp(GRAVITY_MODAL_FILTER_WEIGHT)
 
     ! sources
     call bcast_all_singlei(NSOURCES)
@@ -460,10 +460,10 @@
       ! couldn't find entry
       GRAVITY_MODAL_FILTER = .false.
     endif
-    call read_value_double_precision_p(GRAVITY_FILTER_WEIGHT, 'GRAVITY_FILTER_WEIGHT')
+    call read_value_double_precision_p(GRAVITY_MODAL_FILTER_WEIGHT, 'GRAVITY_MODAL_FILTER_WEIGHT')
     if (err_occurred() /= 0) then
       ! couldn't find entry
-      GRAVITY_FILTER_WEIGHT = 1.0d0
+      GRAVITY_MODAL_FILTER_WEIGHT = 1.0d0
     endif
   endif
 

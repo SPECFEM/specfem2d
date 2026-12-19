@@ -200,9 +200,11 @@ module specfem_par
 
   ! acoustic gravity free surface modal filter
   real(kind=CUSTOM_REAL), dimension(NGLLX,NGLLX) :: modal_filter_matrix_ac_gravity
+  integer :: nfilter_elements_ac_gravity = 0
+  integer, dimension(:), allocatable :: filter_elements_ac_gravity
   integer :: nsurface_nodes_ac_gravity = 0
   integer, dimension(:), allocatable :: surface_iglob_ac_gravity
-  real(kind=CUSTOM_REAL), dimension(:), allocatable :: inv_surface_multiplicity_ac_gravity
+  real(kind=CUSTOM_REAL), dimension(:), allocatable :: inv_filter_mass_ac_gravity
   real(kind=CUSTOM_REAL), dimension(:), allocatable :: modal_filter_surface_field_ac_gravity
 
   ! perform a forcing of an acoustic medium with a rigid boundary

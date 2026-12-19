@@ -207,10 +207,10 @@
 
 !! DK DK QUENTIN visco end
 
-  ! modal filtering for acoustic gravity free surface
+  ! modal filtering for acoustic gravity free surface (velocity potential only)
   if (GRAVITY) then
     if (GRAVITY_MODAL_FILTER) then
-      call filter_acoustic_gravity_free_surface(potential_dot_dot_acoustic)
+      call filter_acoustic_gravity_free_surface(potential_dot_acoustic)
     endif
   endif
 
@@ -370,10 +370,10 @@
   ! multiply by the inverse of the mass matrix
   b_potential_dot_dot_acoustic(:) = b_potential_dot_dot_acoustic(:) * rmass_inverse_acoustic(:)
 
-  ! modal filtering for acoustic gravity free surface
+  ! modal filtering for acoustic gravity free surface (velocity potential only)
   if (GRAVITY) then
     if (GRAVITY_MODAL_FILTER) then
-      call filter_acoustic_gravity_free_surface(b_potential_dot_dot_acoustic)
+      call filter_acoustic_gravity_free_surface(b_potential_dot_acoustic)
     endif
   endif
 

@@ -105,34 +105,46 @@
 
   subroutine init_acoustic_gravity_modal_filter()
 
-! initializes 1D modal filter matrix and surface node indexing for acoustic gravity free surface
+! initializes 2D modal filter matrix and surface element node indexing for acoustic gravity free surface
 
-  use constants, only: IMAIN,CUSTOM_REAL,NGLLX,NGLLZ,ONE,ZERO
+  use constants, only: IMAIN,CUSTOM_REAL,NGLLX,NGLLZ,ONE,ZERO,TINYVAL,USE_ENFORCE_FIELDS
   use specfem_par, only: myrank,nelem_acoustic_surface,acoustic_surface, &
-                         ispec_is_acoustic,ibool,nglob,xigll,NPROC, &
+                         ispec_is_acoustic,ibool,nglob,nspec,xigll,NPROC, &
+                         wxgll,wzgll,jacobian, &
+                         this_ibool_is_a_periodic_edge,acoustic_iglob_is_forced, &
+                         num_fluid_solid_edges,fluid_solid_acoustic_ispec,fluid_solid_acoustic_iedge, &
+                         ivalue,jvalue, &
                          modal_filter_matrix_ac_gravity, &
+                         nfilter_elements_ac_gravity,filter_elements_ac_gravity, &
                          nsurface_nodes_ac_gravity,surface_iglob_ac_gravity, &
-                         inv_surface_multiplicity_ac_gravity,modal_filter_surface_field_ac_gravity
-  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER,GRAVITY_FILTER_WEIGHT
+                         inv_filter_mass_ac_gravity,modal_filter_surface_field_ac_gravity
+  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER,GRAVITY_MODAL_FILTER_WEIGHT
 
   implicit none
 
   ! local parameters
-  integer :: ispec_acoustic_surface,ispec,ixmin,ixmax,izmin,izmax,i,j,k,iglob,inode
+  integer :: ispec_acoustic_surface,ispec,ielem,i,j,k,iglob,inode,inum,iedge,ipoin1D
+  integer :: ixmin,ixmax,izmin,izmax,iz_opposite,ix_opposite
   integer :: ier
-  real(kind=CUSTOM_REAL), dimension(:), allocatable :: node_multiplicity
+  logical, dimension(:), allocatable :: is_filter_element
+  real(kind=CUSTOM_REAL), dimension(:), allocatable :: filter_mass
   double precision, dimension(NGLLX,NGLLX) :: V,V_inv,F_mat
   double precision, dimension(NGLLX) :: sigma
   double precision :: weight_flt
   ! exponential filter
   integer :: Nc, s_exp
   double precision :: alpha
-  ! filter parameters
-  double precision, parameter :: MODAL_FILTER_ALPHA = 16.d0  ! strong = 16.d0 ; weak = 0.1d0
-  integer, parameter :: MODAL_FILTER_EXPONENT = 2            ! exponent s; e.g. 2 or 4
-  integer, parameter :: MODAL_FILTER_CUTOFF = NGLLX - 1      ! cut-off "degree"
-                                                             ! requires degree 0 < Nc <= N  , with degree N == NGLLX - 1
-                                                             ! here we shift sigma array to range [1,NGLLX], thus 1 < Nc <= NGLLX
+
+  ! modal filter parameters
+  ! exponential filter alpha value: strong = 16.d0 ; weak = 0.1d0
+  double precision, parameter :: MODAL_FILTER_ALPHA = 0.15d0
+  ! exponential filter exponent s: e.g. 2 or 4
+  integer, parameter :: MODAL_FILTER_EXPONENT = 2
+  ! cut-off "degree": requires degree 0 < Nc <= N, with degree N == NGLLX - 1
+  integer, parameter :: MODAL_FILTER_CUTOFF = NGLLX - 1
+  ! filter only surface acoustic elements (.false.) or all acoustic elements (.true.)
+  ! currently set to .false. to filter only acoustic elements at the free surface
+  logical, parameter :: FILTER_ALL_ACOUSTIC_ELEMENTS = .false.
 
   ! debugging
   logical, parameter :: DEBUG = .false.
@@ -197,7 +209,7 @@
   enddo
 
   ! applies filter weight blending: F_applied = (1 - alpha) * I + alpha * F
-  weight_flt = max(0.d0, min(1.d0, GRAVITY_FILTER_WEIGHT))       ! weight in range [0,1]
+  weight_flt = max(0.d0, min(1.d0, GRAVITY_MODAL_FILTER_WEIGHT))       ! weight in range [0,1]
   do i = 1, NGLLX
     do j = 1, NGLLX
       if (i == j) then
@@ -218,84 +230,187 @@
     enddo
   endif
 
-  ! temporary array to detect unique surface nodes and count multiplicity
-  allocate(node_multiplicity(nglob), stat=ier)
-  if (ier /= 0) call stop_the_code('error allocating node_multiplicity')
-  node_multiplicity(:) = 0._CUSTOM_REAL
+  ! determines acoustic elements to filter
+  allocate(is_filter_element(nspec), stat=ier)
+  if (ier /= 0) call stop_the_code('Error allocating is_filter_element')
+  is_filter_element(:) = .false.
 
-  ! counts multiplicity of surface nodes
-  do ispec_acoustic_surface = 1, nelem_acoustic_surface
-    ispec = acoustic_surface(1,ispec_acoustic_surface)
-    if (.not. ispec_is_acoustic(ispec)) cycle
-
-    ixmin = acoustic_surface(2,ispec_acoustic_surface)
-    ixmax = acoustic_surface(3,ispec_acoustic_surface)
-    izmin = acoustic_surface(4,ispec_acoustic_surface)
-    izmax = acoustic_surface(5,ispec_acoustic_surface)
-
-    if (ixmin == ixmax .and. izmin == izmax) cycle
-
-    if (izmin == izmax) then
-      ! horizontal edge
-      j = izmin
-      do i = ixmin, ixmax
-        iglob = ibool(i,j,ispec)
-        node_multiplicity(iglob) = node_multiplicity(iglob) + ONE
-      enddo
-    else if (ixmin == ixmax) then
-      ! vertical edge
-      i = ixmin
-      do j = izmin, izmax
-        iglob = ibool(i,j,ispec)
-        node_multiplicity(iglob) = node_multiplicity(iglob) + ONE
-      enddo
-    endif
-  enddo
-
-  ! assembles multiplicity across MPI boundaries so shared nodes have correct global count
-  if (NPROC > 1) then
-    call assemble_MPI_scalar_ac_blocking(node_multiplicity)
-  endif
-
-  ! counts number of unique surface nodes in this slice
-  nsurface_nodes_ac_gravity = 0
-  do iglob = 1, nglob
-    if (node_multiplicity(iglob) > 0.5_CUSTOM_REAL) then
-      nsurface_nodes_ac_gravity = nsurface_nodes_ac_gravity + 1
-    endif
-  enddo
-
-  ! inverts multiplicity for surface nodes
-  if (nsurface_nodes_ac_gravity > 0) then
-    allocate(surface_iglob_ac_gravity(nsurface_nodes_ac_gravity), &
-             inv_surface_multiplicity_ac_gravity(nsurface_nodes_ac_gravity), stat=ier)
-    if (ier /= 0) call stop_the_code('error allocating surface_iglob_ac_gravity')
-    surface_iglob_ac_gravity(:) = 0
-    inv_surface_multiplicity_ac_gravity(:) = 0._CUSTOM_REAL
-
-    inode = 0
-    do iglob = 1, nglob
-      if (node_multiplicity(iglob) > 0.5_CUSTOM_REAL) then
-        inode = inode + 1
-        surface_iglob_ac_gravity(inode) = iglob
-        inv_surface_multiplicity_ac_gravity(inode) = real(ONE / dble(node_multiplicity(iglob)), kind=CUSTOM_REAL)
+  nfilter_elements_ac_gravity = 0
+  if (FILTER_ALL_ACOUSTIC_ELEMENTS) then
+    ! filters all acoustic elements in the domain
+    do ispec = 1, nspec
+      if (ispec_is_acoustic(ispec)) then
+        is_filter_element(ispec) = .true.
+        nfilter_elements_ac_gravity = nfilter_elements_ac_gravity + 1
+      endif
+    enddo
+  else
+    ! filters only acoustic elements at the free surface
+    do ispec_acoustic_surface = 1, nelem_acoustic_surface
+      ispec = acoustic_surface(1,ispec_acoustic_surface)
+      if (ispec_is_acoustic(ispec) .and. (.not. is_filter_element(ispec))) then
+        is_filter_element(ispec) = .true.
+        nfilter_elements_ac_gravity = nfilter_elements_ac_gravity + 1
       endif
     enddo
   endif
 
-  ! frees temporary array
-  deallocate(node_multiplicity)
+  ! stores list of elements to filter
+  if (nfilter_elements_ac_gravity > 0) then
+    allocate(filter_elements_ac_gravity(nfilter_elements_ac_gravity), stat=ier)
+    if (ier /= 0) call stop_the_code('Error allocating filter_elements_ac_gravity')
+
+    ielem = 0
+    do ispec = 1, nspec
+      if (is_filter_element(ispec)) then
+        ielem = ielem + 1
+        filter_elements_ac_gravity(ielem) = ispec
+      endif
+    enddo
+  else
+    ! dummy allocation
+    allocate(filter_elements_ac_gravity(1), stat=ier)
+    if (ier /= 0) call stop_the_code('Error allocating filter_elements_ac_gravity')
+    filter_elements_ac_gravity(1) = 0
+  endif
+
+  ! temporary array to accumulate mass-weighted normalization across filtered elements
+  allocate(filter_mass(nglob), stat=ier)
+  if (ier /= 0) call stop_the_code('error allocating filter_mass')
+  filter_mass(:) = 0._CUSTOM_REAL
+
+  ! accumulates GLL mass weights across 2d filtered elements
+  if (nfilter_elements_ac_gravity > 0) then
+    do ielem = 1, nfilter_elements_ac_gravity
+      ispec = filter_elements_ac_gravity(ielem)
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          iglob = ibool(i,j,ispec)
+          filter_mass(iglob) = filter_mass(iglob) + wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
+        enddo
+      enddo
+    enddo
+  endif
+
+  ! removes points shared with other acoustic elements
+  if (.not. FILTER_ALL_ACOUSTIC_ELEMENTS) then
+    do ispec_acoustic_surface = 1, nelem_acoustic_surface
+      ispec = acoustic_surface(1,ispec_acoustic_surface)
+      if (.not. ispec_is_acoustic(ispec)) cycle
+
+      ixmin = acoustic_surface(2,ispec_acoustic_surface)
+      ixmax = acoustic_surface(3,ispec_acoustic_surface)
+      izmin = acoustic_surface(4,ispec_acoustic_surface)
+      izmax = acoustic_surface(5,ispec_acoustic_surface)
+
+      if (ixmin == ixmax .and. izmin == izmax) cycle
+
+      if (izmin == izmax) then
+        ! horizontal edge
+        ! opposite edge (in contact with other acoustic element)
+        if (izmin == 1) then
+          iz_opposite = NGLLZ
+        else
+          iz_opposite = 1
+        endif
+        j = iz_opposite
+        do i = ixmin, ixmax
+          iglob = ibool(i,j,ispec)
+          ! set mass weight to zero to remove point from node list
+          filter_mass(iglob) = 0._CUSTOM_REAL
+        enddo
+      else if (ixmin == ixmax) then
+        ! vertical edge
+        ! opposite edge (in contact with other acoustic element)
+        if (ixmin == 1) then
+          ix_opposite = NGLLX
+        else
+          ix_opposite = 1
+        endif
+        i = ix_opposite
+        do j = izmin, izmax
+          iglob = ibool(i,j,ispec)
+          ! set mass weight to zero to remove point from node list
+          filter_mass(iglob) = 0._CUSTOM_REAL
+        enddo
+      endif
+    enddo
+  endif
+
+  ! assembles filter mass across MPI boundaries so shared nodes have correct global weight
+  if (NPROC > 1) then
+    call assemble_MPI_scalar_ac_blocking(filter_mass)
+  endif
+
+  ! excludes fluid-solid coupling interface nodes, periodic edges, and forced nodes
+  do inum = 1, num_fluid_solid_edges
+    ispec = fluid_solid_acoustic_ispec(inum)
+    iedge = fluid_solid_acoustic_iedge(inum)
+    do ipoin1D = 1, NGLLX
+      i = ivalue(ipoin1D,iedge)
+      j = jvalue(ipoin1D,iedge)
+      iglob = ibool(i,j,ispec)
+      filter_mass(iglob) = 0._CUSTOM_REAL
+    enddo
+  enddo
+
+  do iglob = 1, nglob
+    if (this_ibool_is_a_periodic_edge(iglob)) then
+      filter_mass(iglob) = 0._CUSTOM_REAL
+    endif
+    if (USE_ENFORCE_FIELDS) then
+      if (acoustic_iglob_is_forced(iglob)) filter_mass(iglob) = 0._CUSTOM_REAL
+    endif
+  enddo
+
+  ! counts number of unique filtered nodes in this slice
+  nsurface_nodes_ac_gravity = 0
+  do iglob = 1, nglob
+    if (filter_mass(iglob) > real(TINYVAL, kind=CUSTOM_REAL)) then
+      nsurface_nodes_ac_gravity = nsurface_nodes_ac_gravity + 1
+    endif
+  enddo
+
+  ! inverts filter mass for filtered nodes
+  if (nsurface_nodes_ac_gravity > 0) then
+    allocate(surface_iglob_ac_gravity(nsurface_nodes_ac_gravity), &
+             inv_filter_mass_ac_gravity(nsurface_nodes_ac_gravity), stat=ier)
+    if (ier /= 0) call stop_the_code('Error allocating surface_iglob_ac_gravity')
+    surface_iglob_ac_gravity(:) = 0
+    inv_filter_mass_ac_gravity(:) = 0._CUSTOM_REAL
+
+    inode = 0
+    do iglob = 1, nglob
+      if (filter_mass(iglob) > real(TINYVAL, kind=CUSTOM_REAL)) then
+        inode = inode + 1
+        surface_iglob_ac_gravity(inode) = iglob
+        inv_filter_mass_ac_gravity(inode) = real(ONE / dble(filter_mass(iglob)), kind=CUSTOM_REAL)
+      endif
+    enddo
+  else
+    ! dummy allocation
+    allocate(surface_iglob_ac_gravity(1), &
+             inv_filter_mass_ac_gravity(1), stat=ier)
+    if (ier /= 0) call stop_the_code('Error allocating surface_iglob_ac_gravity')
+    surface_iglob_ac_gravity(1) = 0
+    inv_filter_mass_ac_gravity(1) = 0._CUSTOM_REAL
+  endif
+
+  ! frees temporary arrays
+  deallocate(filter_mass)
+  deallocate(is_filter_element)
 
   ! allocates global work array for filtering
   allocate(modal_filter_surface_field_ac_gravity(nglob), stat=ier)
-  if (ier /= 0) call stop_the_code('error allocating modal_filter_surface_field_ac_gravity')
+  if (ier /= 0) call stop_the_code('Error allocating modal_filter_surface_field_ac_gravity')
   modal_filter_surface_field_ac_gravity(:) = 0._CUSTOM_REAL
 
   ! user output
   if (myrank == 0) then
     write(IMAIN,*) "    modal filter alpha / exponent / Nc          = ",real(alpha, kind=CUSTOM_REAL),"/",s_exp,"/",Nc
     write(IMAIN,*) "    modal filter weight                         = ",real(weight_flt, kind=CUSTOM_REAL)
-    write(IMAIN,*) "    number of unique surface nodes (in slice 0) = ",nsurface_nodes_ac_gravity
+    write(IMAIN,*) "    number of 2D filtered elements (slice 0)    = ",nfilter_elements_ac_gravity
+    write(IMAIN,*) "    number of unique filtered nodes (slice 0)   = ",nsurface_nodes_ac_gravity
     call flush_IMAIN()
   endif
 
@@ -391,118 +506,93 @@
 !-------------------------------------------------------------------------------------------------
 !
 
-  subroutine filter_acoustic_gravity_free_surface(potential_dot_dot_acoustic)
+  subroutine filter_acoustic_gravity_free_surface(field)
 
-! applies 1D modal filter to stabilize high-frequency oscillations on acoustic gravity free surface
-
-  use constants, only: CUSTOM_REAL
-  use specfem_par, only: nglob
-  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER
-
-  implicit none
-
-  real(kind=CUSTOM_REAL), dimension(nglob), intent(inout) :: potential_dot_dot_acoustic
-
-  ! checks if anything to do
-  if (.not. GRAVITY) return
-  if (.not. GRAVITY_MODAL_FILTER) return
-
-  ! filters wavefields on acoustic free surface
-  call filter_one_field_acoustic_gravity(potential_dot_dot_acoustic)
-
-  contains
-
-!-------------------------------------------------------------------------------------------------
-
-  subroutine filter_one_field_acoustic_gravity(field)
-
-! applies 1D modal filter along free surface edges for a single scalar field
+! applies 2D mass-weighted modal filter
+! to stabilize high-frequency oscillations on acoustic gravity free surface elements
 
   use constants, only: CUSTOM_REAL,NGLLX,NGLLZ,ZERO
-  use specfem_par, only: NPROC,nelem_acoustic_surface,acoustic_surface,ispec_is_acoustic,ibool, &
-                         modal_filter_matrix_ac_gravity,nsurface_nodes_ac_gravity, &
-                         surface_iglob_ac_gravity,inv_surface_multiplicity_ac_gravity, &
+  use specfem_par, only: nglob,NPROC,ibool,wxgll,wzgll,jacobian, &
+                         modal_filter_matrix_ac_gravity, &
+                         nfilter_elements_ac_gravity,filter_elements_ac_gravity, &
+                         nsurface_nodes_ac_gravity,surface_iglob_ac_gravity, &
+                         inv_filter_mass_ac_gravity, &
                          modal_filter_surface_field_ac_gravity
+  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER
 
   implicit none
 
   real(kind=CUSTOM_REAL), dimension(nglob), intent(inout) :: field
 
   ! local parameters
-  integer :: ispec_acoustic_surface,ispec,ixmin,ixmax,izmin,izmax,i,j,k,iglob,inode
-  real(kind=CUSTOM_REAL), dimension(NGLLX) :: u_loc,u_filt
+  integer :: ielem,ispec,i,j,k,m,iglob,inode
+  real(kind=CUSTOM_REAL), dimension(NGLLX,NGLLZ) :: u_loc,w_tmp,u_filt
   real(kind=CUSTOM_REAL) :: val
 
-  ! loops over acoustic free surface elements to filter and accumulate
-  do ispec_acoustic_surface = 1, nelem_acoustic_surface
-    ispec = acoustic_surface(1,ispec_acoustic_surface)
-    if (.not. ispec_is_acoustic(ispec)) cycle
+  ! checks if anything to do
+  if (.not. GRAVITY) return
+  if (.not. GRAVITY_MODAL_FILTER) return
 
-    ixmin = acoustic_surface(2,ispec_acoustic_surface)
-    ixmax = acoustic_surface(3,ispec_acoustic_surface)
-    izmin = acoustic_surface(4,ispec_acoustic_surface)
-    izmax = acoustic_surface(5,ispec_acoustic_surface)
+  ! clear filter array
+  modal_filter_surface_field_ac_gravity(:) = 0._CUSTOM_REAL
 
-    if (ixmin == ixmax .and. izmin == izmax) cycle
+  ! loops over acoustic surface elements to apply 2D modal filter and accumulate mass-weighted contributions
+  if (nfilter_elements_ac_gravity > 0) then
 
-    if (izmin == izmax) then
-      ! horizontal edge
-      j = izmin
-      do i = ixmin, ixmax
-        iglob = ibool(i,j,ispec)
-        u_loc(i) = field(iglob)
-      enddo
+    do ielem = 1, nfilter_elements_ac_gravity
+      ispec = filter_elements_ac_gravity(ielem)
 
-      do i = ixmin, ixmax
-        val = ZERO
-        do k = 1, NGLLX
-          val = val + modal_filter_matrix_ac_gravity(i,k) * u_loc(k)
+      ! extracts 2D element field
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          iglob = ibool(i,j,ispec)
+          u_loc(i,j) = field(iglob)
         enddo
-        u_filt(i) = val
       enddo
 
-      do i = ixmin, ixmax
-        iglob = ibool(i,j,ispec)
-        modal_filter_surface_field_ac_gravity(iglob) = modal_filter_surface_field_ac_gravity(iglob) + u_filt(i)
-      enddo
-
-    else if (ixmin == ixmax) then
-      ! vertical edge
-      i = ixmin
-      do j = izmin, izmax
-        iglob = ibool(i,j,ispec)
-        u_loc(j) = field(iglob)
-      enddo
-
-      do j = izmin, izmax
-        val = ZERO
-        do k = 1, NGLLZ
-          val = val + modal_filter_matrix_ac_gravity(j,k) * u_loc(k)
+      ! applies 2D tensor-product modal filter: u_filt = f * u * f^t
+      ! step 1: filter along x (rows): w(i,j) = sum_k f(i,k) * u(k,j)
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          val = ZERO
+          do k = 1, NGLLX
+            val = val + modal_filter_matrix_ac_gravity(i,k) * u_loc(k,j)
+          enddo
+          w_tmp(i,j) = val
         enddo
-        u_filt(j) = val
       enddo
 
-      do j = izmin, izmax
-        iglob = ibool(i,j,ispec)
-        modal_filter_surface_field_ac_gravity(iglob) = modal_filter_surface_field_ac_gravity(iglob) + u_filt(j)
+      ! step 2: filter along z (columns): u_filt(i,j) = sum_m w(i,m) * f(j,m)
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          val = ZERO
+          do m = 1, NGLLZ
+            val = val + w_tmp(i,m) * modal_filter_matrix_ac_gravity(j,m)
+          enddo
+          u_filt(i,j) = val
+        enddo
       enddo
-    endif
-  enddo
+
+      ! accumulates mass-weighted filtered contributions into global work array
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          iglob = ibool(i,j,ispec)
+          modal_filter_surface_field_ac_gravity(iglob) = modal_filter_surface_field_ac_gravity(iglob) + &
+            wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * u_filt(i,j)
+        enddo
+      enddo
+    enddo
+  endif
 
   ! assembles filtered contributions across MPI partition boundaries
   if (NPROC > 1) then
     call assemble_MPI_scalar_ac_blocking(modal_filter_surface_field_ac_gravity)
   endif
 
-  ! normalizes by node multiplicity and resets temp array to zero
+  ! normalizes by global filter mass for included nodes
   do inode = 1, nsurface_nodes_ac_gravity
     iglob = surface_iglob_ac_gravity(inode)
-    ! applies filter
-    field(iglob) = modal_filter_surface_field_ac_gravity(iglob) * inv_surface_multiplicity_ac_gravity(inode)
-    ! resets filter array (for next time)
-    modal_filter_surface_field_ac_gravity(iglob) = 0._CUSTOM_REAL
+    field(iglob) = modal_filter_surface_field_ac_gravity(iglob) * inv_filter_mass_ac_gravity(inode)
   enddo
-
-  end subroutine filter_one_field_acoustic_gravity
 
   end subroutine filter_acoustic_gravity_free_surface
