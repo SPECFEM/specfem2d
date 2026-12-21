@@ -152,7 +152,7 @@ program smooth_sem
   call parse_kernel_names(kernel_names_comma_delimited,kernel_names,nker)
   allocate(norm(nker),max_new(nker),max_old(nker),min_new(nker),min_old(nker))
 
- if (GPU_MODE) call initialize_cuda_device(myrank,ncuda_devices)
+  if (GPU_MODE) call initialize_cuda_device(myrank,ncuda_devices)
 
   call zwgljd(xigll,wxgll,NGLLX,GAUSSALPHA,GAUSSBETA)
   !We assume NGLLX=NGLLZ

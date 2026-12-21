@@ -105,6 +105,8 @@
 
   use postprocess_par, only: MAX_STRING_LEN
 
+  implicit none
+
   !     PARAMETERS:
   character(len=MAX_STRING_LEN), intent(in)  :: source_string
   character(len=1), intent(in)  :: delimiter
