@@ -115,6 +115,11 @@
                                  potential_acoustic,potential_acoustic_old)
     endif
 
+    ! Galerkin modal damping force for acoustic gravity free surface
+    if (GRAVITY .and. GRAVITY_MODAL_FILTER) then
+      call add_acoustic_gravity_modal_damping(potential_dot_acoustic,potential_dot_dot_acoustic,iphase)
+    endif
+
     ! computes additional contributions
     if (iphase == 1) then
       ! Stacey boundary conditions
@@ -206,13 +211,6 @@
   endif
 
 !! DK DK QUENTIN visco end
-
-  ! modal filtering for acoustic gravity free surface
-  if (GRAVITY) then
-    if (GRAVITY_MODAL_FILTER) then
-      call filter_acoustic_gravity_free_surface(potential_dot_dot_acoustic)
-    endif
-  endif
 
   ! update velocity
   select case (time_stepping_scheme)
@@ -369,13 +367,6 @@
 
   ! multiply by the inverse of the mass matrix
   b_potential_dot_dot_acoustic(:) = b_potential_dot_dot_acoustic(:) * rmass_inverse_acoustic(:)
-
-  ! modal filtering for acoustic gravity free surface
-  if (GRAVITY) then
-    if (GRAVITY_MODAL_FILTER) then
-      call filter_acoustic_gravity_free_surface(b_potential_dot_dot_acoustic)
-    endif
-  endif
 
   ! update velocity
   select case (time_stepping_scheme)

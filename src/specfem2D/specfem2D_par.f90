@@ -112,6 +112,8 @@ module specfem_par
 
   ! resolution
   double precision :: mesh_T_min
+  ! global suggested time step (from check_grid() routine)
+  double precision :: dt_suggested_glob = 0.d0
 
   !---------------------------------------------------------------------
   ! for boundary condition (physical BC or artificial BC)
@@ -198,12 +200,14 @@ module specfem_par
   integer, dimension(:,:), allocatable :: acoustic_edges
   logical :: any_acoustic_edges
 
-  ! acoustic gravity free surface modal filter
-  real(kind=CUSTOM_REAL), dimension(NGLLX,NGLLX) :: modal_filter_matrix_ac_gravity
-  integer :: nsurface_nodes_ac_gravity = 0
-  integer, dimension(:), allocatable :: surface_iglob_ac_gravity
-  real(kind=CUSTOM_REAL), dimension(:), allocatable :: inv_surface_multiplicity_ac_gravity
-  real(kind=CUSTOM_REAL), dimension(:), allocatable :: modal_filter_surface_field_ac_gravity
+  ! acoustic gravity free surface modal damping
+  real(kind=CUSTOM_REAL), dimension(NGLLX*NGLLZ,NGLLX*NGLLZ) :: modal_hp_matrix_ac_gravity
+  real(kind=CUSTOM_REAL), dimension(NGLLX*NGLLZ,NGLLX*NGLLZ) :: modal_hp_matrix_axis_ac_gravity
+  integer :: nfilter_elements_outer_ac_gravity = 0
+  integer :: nfilter_elements_inner_ac_gravity = 0
+  integer, dimension(:), allocatable :: filter_elements_ac_gravity
+  logical, dimension(:), allocatable :: filter_elem_is_axis_ac_gravity
+  real(kind=CUSTOM_REAL), dimension(:,:,:), allocatable :: filter_mass_ac_gravity
 
   ! perform a forcing of an acoustic medium with a rigid boundary
   integer :: nelem_acforcing

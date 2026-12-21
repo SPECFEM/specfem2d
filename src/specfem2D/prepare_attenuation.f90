@@ -203,7 +203,8 @@
         f_max_attenuation = 12.d0 * f_min_attenuation
         f_center = ATTENUATION_f0_REFERENCE
       else
-        ! use a wide bandwidth (always OK when using three or more Standard Linear Solids, can be a bit inaccurate if using only two)
+        ! use a wide bandwidth
+        ! (always OK when using three or more Standard Linear Solids, can be a bit inaccurate if using only two)
         f_min_attenuation = ATTENUATION_f0_REFERENCE / 10.d0
         f_max_attenuation = ATTENUATION_f0_REFERENCE * 10.d0
         f_center = ATTENUATION_f0_REFERENCE

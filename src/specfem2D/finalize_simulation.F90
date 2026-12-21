@@ -120,6 +120,9 @@
   deallocate(potential_dot_acoustic,potential_dot_dot_acoustic)
   deallocate(rmass_inverse_acoustic)
   if (allocated(PML_acoustic_M_gravity)) deallocate(PML_acoustic_M_gravity)
+  if (allocated(filter_elements_ac_gravity)) deallocate(filter_elements_ac_gravity)
+  if (allocated(filter_elem_is_axis_ac_gravity)) deallocate(filter_elem_is_axis_ac_gravity)
+  if (allocated(filter_mass_ac_gravity)) deallocate(filter_mass_ac_gravity)
   deallocate(b_potential_acoustic,b_potential_acoustic_old)
   if (.not. NO_BACKWARD_RECONSTRUCTION) then
     deallocate(b_potential_dot_acoustic,b_potential_dot_dot_acoustic)

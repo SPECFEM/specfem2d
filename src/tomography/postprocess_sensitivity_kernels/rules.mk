@@ -157,7 +157,7 @@ INFO_CUDA_SEM="building xsmooth_sem without CUDA support"
 endif
 
 # extra dependencies
-$O/smooth_sem.postprocess.o: $O/specfem2D_par.spec_module.o $O/postprocess_par.postprocess_module.o
+$O/smooth_sem.postprocess.o: $O/specfem2D_par.spec_module.o $O/postprocess_par.postprocess_module.o $O/parse_kernel_names.postprocess.o
 
 ${E}/xsmooth_sem: $(xsmooth_sem_OBJECTS) $(xsmooth_sem_SHARED_OBJECTS)
 	@echo ""
