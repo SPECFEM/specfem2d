@@ -337,7 +337,7 @@
 
 ! reads only parameters without receiver-line section and material tables
 
-  use constants, only: IMAIN,NGLLX,NGLLZ,myrank,USE_FIXED_ATTENUATION_ABSORPTION_BAND
+  use constants, only: IMAIN,myrank,USE_FIXED_ATTENUATION_ABSORPTION_BAND
   use shared_parameters
 
   implicit none
@@ -460,42 +460,24 @@
       GRAVITY_CONST = STANDARD_GRAVITY          ! default gravitational acceleration
     endif
 
+    ! (optional) modal filter
     ! checks if modal filtering on acoustic free surface is specified
     call read_value_logical_p(GRAVITY_MODAL_FILTER, 'GRAVITY_MODAL_FILTER')
     if (err_occurred() /= 0) then
       ! couldn't find entry
-      GRAVITY_MODAL_FILTER = .false.
+      GRAVITY_MODAL_FILTER = .false.  ! turns off by default
     endif
-    ! checks input
-    if (GRAVITY_MODAL_FILTER .and. SIMULATION_TYPE /= 1) then
-      call stop_the_code('Error: GRAVITY_MODAL_FILTER = .true. is currently supported only for SIMULATION_TYPE = 1 (forward runs)')
-    endif
-
     call read_value_double_precision_p(MODAL_FILTER_DAMPING_RATE, 'MODAL_FILTER_DAMPING_RATE')
     if (err_occurred() /= 0) then
       MODAL_FILTER_DAMPING_RATE = 0.0d0
     endif
-    ! checks input
-    if (MODAL_FILTER_DAMPING_RATE < 0.0d0) then
-      call stop_the_code('Error: MODAL_FILTER_DAMPING_RATE must be >= 0.0')
-    endif
-
     call read_value_integer_p(MODAL_FILTER_NLAYERS, 'MODAL_FILTER_NLAYERS')
     if (err_occurred() /= 0) then
       MODAL_FILTER_NLAYERS = 1
     endif
-    ! checks input
-    if (MODAL_FILTER_NLAYERS < 1) then
-      call stop_the_code('Error: MODAL_FILTER_NLAYERS must be >= 1')
-    endif
-
     call read_value_integer_p(MODAL_FILTER_CUTOFF, 'MODAL_FILTER_CUTOFF')
     if (err_occurred() /= 0) then
       MODAL_FILTER_CUTOFF = -1
-    endif
-    if (MODAL_FILTER_CUTOFF /= -1 .and. &
-        (MODAL_FILTER_CUTOFF < 0 .or. MODAL_FILTER_CUTOFF >= max(NGLLX, NGLLZ) - 1)) then
-      call stop_the_code('Error: MODAL_FILTER_CUTOFF must be -1 (default N-1) or in [0, N-1]')
     endif
   endif
 
@@ -1636,7 +1618,7 @@
 
   subroutine check_parameters()
 
-  use constants, only: TINYVAL,USE_FIXED_ATTENUATION_ABSORPTION_BAND
+  use constants, only: TINYVAL,USE_FIXED_ATTENUATION_ABSORPTION_BAND,NGLLX,NGLLZ
   use shared_parameters
 
   implicit none
@@ -1737,6 +1719,22 @@
 
   if (setup_with_binary_database /= 0 .and. setup_with_binary_database /= 1 .and. setup_with_binary_database /= 2) &
     call stop_the_code('setup_with_binary_database parameter should be either 0, 1 or 2')
+
+  ! gravity modal filter
+  if (GRAVITY .and. GRAVITY_MODAL_FILTER) then
+    ! checks input parameters
+    if (SIMULATION_TYPE /= 1) &
+      call stop_the_code('GRAVITY_MODAL_FILTER = .true. is currently supported only for SIMULATION_TYPE = 1 (forward runs)')
+    if (MODAL_FILTER_DAMPING_RATE < 0.0d0) &
+      call stop_the_code('MODAL_FILTER_DAMPING_RATE must be >= 0.0')
+    if (MODAL_FILTER_NLAYERS < 1) &
+      call stop_the_code('MODAL_FILTER_NLAYERS must be >= 1')
+    if (MODAL_FILTER_CUTOFF /= -1 .and. &
+        (MODAL_FILTER_CUTOFF < 0 .or. MODAL_FILTER_CUTOFF >= max(NGLLX, NGLLZ) - 1)) &
+      call stop_the_code('MODAL_FILTER_CUTOFF must be -1 (default N-1) or in [0, N-1]')
+    if (GPU_MODE) &
+      call stop_the_code('GRAVITY_MODAL_FILTER for GPU simulations is not implemented yet')
+  endif
 
   end subroutine check_parameters
 
