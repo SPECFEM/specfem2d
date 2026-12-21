@@ -105,314 +105,402 @@
 
   subroutine init_acoustic_gravity_modal_filter()
 
-! initializes 2D modal filter matrix and surface element node indexing for acoustic gravity free surface
+! initializes 2D Galerkin modal high-pass matrix, element selection (by MPI phase),
+! element volume masses, and explicit stability bound for acoustic gravity free surface damping
 
-  use constants, only: IMAIN,CUSTOM_REAL,NGLLX,NGLLZ,ONE,ZERO,TINYVAL,USE_ENFORCE_FIELDS
+  use constants, only: IMAIN,CUSTOM_REAL,NGLLX,NGLLZ,ONE,ZERO,USE_ENFORCE_FIELDS
   use specfem_par, only: myrank,nelem_acoustic_surface,acoustic_surface, &
-                         ispec_is_acoustic,ibool,nglob,nspec,xigll,NPROC, &
-                         wxgll,wzgll,jacobian, &
+                         ispec_is_acoustic,ispec_is_PML,ispec_is_inner,is_on_the_axis, &
+                         ibool,nglob,nspec,NPROC,xigll,zigll,wxgll,wzgll,xiglj,wxglj, &
+                         jacobian,gammaz,coord,kappastore,dt_suggested_glob, &
                          this_ibool_is_a_periodic_edge,acoustic_iglob_is_forced, &
-                         num_fluid_solid_edges,fluid_solid_acoustic_ispec,fluid_solid_acoustic_iedge, &
-                         ivalue,jvalue, &
-                         modal_filter_matrix_ac_gravity, &
-                         nfilter_elements_ac_gravity,filter_elements_ac_gravity, &
-                         nsurface_nodes_ac_gravity,surface_iglob_ac_gravity, &
-                         inv_filter_mass_ac_gravity,modal_filter_surface_field_ac_gravity
-  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER,GRAVITY_MODAL_FILTER_WEIGHT
+                         num_fluid_solid_edges,fluid_solid_acoustic_ispec
+  ! modal filter
+  use specfem_par, only: modal_hp_matrix_ac_gravity,modal_hp_matrix_axis_ac_gravity, &
+                         nfilter_elements_outer_ac_gravity,nfilter_elements_inner_ac_gravity, &
+                         filter_elements_ac_gravity,filter_elem_is_axis_ac_gravity, &
+                         filter_mass_ac_gravity
+  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER, &
+                               MODAL_FILTER_DAMPING_RATE,MODAL_FILTER_NLAYERS,MODAL_FILTER_CUTOFF, &
+                               PML_BOUNDARY_CONDITIONS,AXISYM,DT,SIMULATION_TYPE
 
   implicit none
 
   ! local parameters
-  integer :: ispec_acoustic_surface,ispec,ielem,i,j,k,iglob,inode,inum,iedge,ipoin1D
-  integer :: ixmin,ixmax,izmin,izmax,iz_opposite,ix_opposite
-  integer :: ier
-  logical, dimension(:), allocatable :: is_filter_element
-  real(kind=CUSTOM_REAL), dimension(:), allocatable :: filter_mass
-  double precision, dimension(NGLLX,NGLLX) :: V,V_inv,F_mat
-  double precision, dimension(NGLLX) :: sigma
-  double precision :: weight_flt
-  ! exponential filter
-  integer :: Nc, s_exp
-  double precision :: alpha
+  integer, parameter :: NGLL2 = NGLLX * NGLLZ
 
-  ! modal filter parameters
-  ! exponential filter alpha value: strong = 16.d0 ; weak = 0.1d0
-  double precision, parameter :: MODAL_FILTER_ALPHA = 0.15d0
-  ! exponential filter exponent s: e.g. 2 or 4
-  integer, parameter :: MODAL_FILTER_EXPONENT = 2
-  ! cut-off "degree": requires degree 0 < Nc <= N, with degree N == NGLLX - 1
-  integer, parameter :: MODAL_FILTER_CUTOFF = NGLLX - 1
-  ! filter only surface acoustic elements (.false.) or all acoustic elements (.true.)
-  ! currently set to .false. to filter only acoustic elements at the free surface
-  logical, parameter :: FILTER_ALL_ACOUSTIC_ELEMENTS = .false.
+  integer :: ispec_acoustic_surface,ispec,ielem,i,j,l,m,kx,kz,iglob,ilayer,inum,ier
+  integer :: nmax,nc,ntotal,ntotal_glob,i_outer,i_inner
+  logical :: has_marked_node,is_axis_elem
+  logical, dimension(:), allocatable :: is_excluded,is_filter_element,node_in_layer
+  real(kind=CUSTOM_REAL), dimension(:), allocatable :: node_marker_mpi
 
-  ! debugging
-  logical, parameter :: DEBUG = .false.
+  double precision, dimension(NGLLX,NGLLX) :: Vx,Vx_axi
+  double precision, dimension(NGLLZ,NGLLZ) :: Vz
+  double precision, dimension(NGLL2,NGLL2) :: V_2D,V_2D_inv,V_2D_axi,V_2D_axi_inv
+  double precision, dimension(NGLL2,NGLL2) :: H_2D,H_2D_axi
+  double precision, dimension(NGLL2,NGLL2) :: S_mat,H_sq
+  double precision, dimension(NGLL2) :: gamma_2d,sqrt_gamma,vec_in,vec_out,d_vec,inv_sqrt_d
+  double precision :: xxi,weight,kappal_relaxed,lambda_e,max_lambda_e_local,max_lambda_e
+  double precision :: eta_dt,bound,err_val,dt_critical_estimate
+
+  ! excludes elements at fluid/solid interface from modal filtering
+  logical, parameter :: EXCLUDE_FLUID_SOLID_ELEMENTS = .false.
 
   ! checks if anything to do
   if (.not. GRAVITY) return
   if (.not. GRAVITY_MODAL_FILTER) return
 
-  ! user output
-  if (myrank == 0) then
-    write(IMAIN,*) "  initializing acoustic gravity modal filter"
-    call flush_IMAIN()
+  ! safety check
+  ! not implemented yet for adjoint simulation (damping is unstable in adjoint formulation)
+  if (SIMULATION_TYPE /= 1) then
+    call stop_the_code('Error: GRAVITY_MODAL_FILTER = .true. is currently supported only for SIMULATION_TYPE = 1')
   endif
 
-  ! safety check
-  ! assumes NGLLX == NGLLZ, as we build only a single Vandermonde matrix V(N,N) with N equal to NGLLX
-  if (NGLLX /= NGLLZ) stop 'Error: modal filter matrix requires NGLLX == NGLLZ'
+  ! cutoff degree Nc (0-based): default Nmax - 1 when MODAL_FILTER_CUTOFF < 0
+  nmax = max(NGLLX - 1, NGLLZ - 1)
+  if (MODAL_FILTER_CUTOFF < 0) then
+    nc = nmax - 1
+  else
+    nc = MODAL_FILTER_CUTOFF
+  endif
+  if (nc < 0 .or. nc >= nmax) then
+    call stop_the_code('Error: MODAL_FILTER_CUTOFF out of valid range [0, N-1]')
+  endif
 
-  ! initializes filter matrix
-  modal_filter_matrix_ac_gravity(:,:) = 0._CUSTOM_REAL
-
-  ! builds 1D Vandermonde matrix using Legendre polynomials as modal basis
+  ! builds 1D Vandermonde matrices (using Legendre polynomials as modal basis)
   do i = 1, NGLLX
-    do k = 1, NGLLX
+    do kx = 0, NGLLX - 1
       ! normalized Legendre polynomial
-      !V(i,k) = sqrt((2.d0 * dble(k-1) + 1.d0) / 2.d0) * legendre_polynomial(k-1, dble(xigll(i)))
+      !Vx(i,kx + 1) = sqrt((2.d0 * dble(kx) + 1.d0) / 2.d0) * legendre_polynomial(kx, dble(xigll(i)))
       ! Legendre polynomial w/out normalization factor (as it will cancel out in filter matrix V D V^{-1})
-      V(i,k) = legendre_polynomial(k-1, dble(xigll(i)))
+      Vx(i, kx + 1) = legendre_polynomial(kx, dble(xigll(i)))
     enddo
   enddo
-
-  ! inverts Vandermonde matrix
-  call invert_matrix(NGLLX, V, V_inv)
-
-  ! modal filter transfer function
-  ! preserves modes 0 to NGLLX-2 and cuts highest mode NGLLX-1
-  !sigma(:) = 1.d0
-  !sigma(NGLLX) = 0.d0
-  ! exponential filter in modal space (Hesthaven & Warburton style with cut-off)
-  alpha = MODAL_FILTER_ALPHA
-  s_exp = MODAL_FILTER_EXPONENT
-  Nc = MODAL_FILTER_CUTOFF
-
-  do k = 1, NGLLX
-    if (k <= Nc .or. Nc >= NGLLX) then
-      sigma(k) = 1.d0
-    else
-      sigma(k) = exp(-alpha * (dble(k - Nc) / dble(NGLLX - Nc))**s_exp)
-    endif
+  do j = 1, NGLLZ
+    do kz = 0, NGLLZ - 1
+      Vz(j, kz + 1) = legendre_polynomial(kz, dble(zigll(j)))
+    enddo
   enddo
-  ! debug
-  if (DEBUG .and. myrank == 0) print *,'debug: sigma ',sigma(:)
-
-  ! constructs modal filter projection matrix: F = V * sigma * V_inv
-  do i = 1, NGLLX
-    do j = 1, NGLLX
-      F_mat(i,j) = 0.d0
-      do k = 1, NGLLX
-        F_mat(i,j) = F_mat(i,j) + V(i,k) * sigma(k) * V_inv(k,j)
+  if (AXISYM) then
+    do i = 1, NGLLX
+      do kx = 0, NGLLX - 1
+        Vx_axi(i, kx + 1) = jacobi_polynomial_axi(kx, dble(xiglj(i)))
       enddo
     enddo
-  enddo
+  endif
 
-  ! applies filter weight blending: F_applied = (1 - alpha) * I + alpha * F
-  weight_flt = max(0.d0, min(1.d0, GRAVITY_MODAL_FILTER_WEIGHT))       ! weight in range [0,1]
-  do i = 1, NGLLX
-    do j = 1, NGLLX
-      if (i == j) then
-        F_mat(i,j) = (1.d0 - weight_flt) + weight_flt * F_mat(i,j)
+  ! builds 2D modal box profile gamma(kx, kz) and Kronecker Vandermonde V_2D = Vx kron Vz
+  do kz = 0, NGLLZ - 1
+    do kx = 0, NGLLX - 1
+      m = kx + 1 + NGLLX * kz
+      if (max(kx, kz) <= nc) then
+        gamma_2d(m) = 0.d0
       else
-        F_mat(i,j) = weight_flt * F_mat(i,j)
+        gamma_2d(m) = (dble(max(kx, kz) - nc) / dble(nmax - nc))**2
       endif
-    enddo
-  enddo
+      sqrt_gamma(m) = sqrt(gamma_2d(m))
 
-  ! stores filter matrix in working precision
-  modal_filter_matrix_ac_gravity(:,:) = real(F_mat(:,:), kind=CUSTOM_REAL)
-
-  ! debug
-  if (DEBUG .and. myrank == 0) then
-    do i = 1,NGLLX
-      print *,'debug: filter row',i,'val',modal_filter_matrix_ac_gravity(:,i)
-    enddo
-  endif
-
-  ! determines acoustic elements to filter
-  allocate(is_filter_element(nspec), stat=ier)
-  if (ier /= 0) call stop_the_code('Error allocating is_filter_element')
-  is_filter_element(:) = .false.
-
-  nfilter_elements_ac_gravity = 0
-  if (FILTER_ALL_ACOUSTIC_ELEMENTS) then
-    ! filters all acoustic elements in the domain
-    do ispec = 1, nspec
-      if (ispec_is_acoustic(ispec)) then
-        is_filter_element(ispec) = .true.
-        nfilter_elements_ac_gravity = nfilter_elements_ac_gravity + 1
-      endif
-    enddo
-  else
-    ! filters only acoustic elements at the free surface
-    do ispec_acoustic_surface = 1, nelem_acoustic_surface
-      ispec = acoustic_surface(1,ispec_acoustic_surface)
-      if (ispec_is_acoustic(ispec) .and. (.not. is_filter_element(ispec))) then
-        is_filter_element(ispec) = .true.
-        nfilter_elements_ac_gravity = nfilter_elements_ac_gravity + 1
-      endif
-    enddo
-  endif
-
-  ! stores list of elements to filter
-  if (nfilter_elements_ac_gravity > 0) then
-    allocate(filter_elements_ac_gravity(nfilter_elements_ac_gravity), stat=ier)
-    if (ier /= 0) call stop_the_code('Error allocating filter_elements_ac_gravity')
-
-    ielem = 0
-    do ispec = 1, nspec
-      if (is_filter_element(ispec)) then
-        ielem = ielem + 1
-        filter_elements_ac_gravity(ielem) = ispec
-      endif
-    enddo
-  else
-    ! dummy allocation
-    allocate(filter_elements_ac_gravity(1), stat=ier)
-    if (ier /= 0) call stop_the_code('Error allocating filter_elements_ac_gravity')
-    filter_elements_ac_gravity(1) = 0
-  endif
-
-  ! temporary array to accumulate mass-weighted normalization across filtered elements
-  allocate(filter_mass(nglob), stat=ier)
-  if (ier /= 0) call stop_the_code('error allocating filter_mass')
-  filter_mass(:) = 0._CUSTOM_REAL
-
-  ! accumulates GLL mass weights across 2d filtered elements
-  if (nfilter_elements_ac_gravity > 0) then
-    do ielem = 1, nfilter_elements_ac_gravity
-      ispec = filter_elements_ac_gravity(ielem)
       do j = 1, NGLLZ
         do i = 1, NGLLX
-          iglob = ibool(i,j,ispec)
-          filter_mass(iglob) = filter_mass(iglob) + wxgll(i) * wzgll(j) * jacobian(i,j,ispec)
+          l = i + NGLLX * (j - 1)
+          V_2D(l, m) = Vx(i, kx + 1) * Vz(j, kz + 1)
+          if (AXISYM) then
+            V_2D_axi(l, m) = Vx_axi(i, kx + 1) * Vz(j, kz + 1)
+          endif
         enddo
       enddo
     enddo
+  enddo
+
+  ! inverts 2D Vandermonde and forms H_2D = V_2D * diag(sqrt(gamma)) * V_2D^-1
+  call invert_matrix(NGLL2, V_2D, V_2D_inv)
+  do j = 1, NGLL2
+    do i = 1, NGLL2
+      H_2D(i, j) = 0.d0
+      do m = 1, NGLL2
+        H_2D(i, j) = H_2D(i, j) + V_2D(i, m) * sqrt_gamma(m) * V_2D_inv(m, j)
+      enddo
+    enddo
+  enddo
+
+  if (AXISYM) then
+    call invert_matrix(NGLL2, V_2D_axi, V_2D_axi_inv)
+    do j = 1, NGLL2
+      do i = 1, NGLL2
+        H_2D_axi(i, j) = 0.d0
+        do m = 1, NGLL2
+          H_2D_axi(i, j) = H_2D_axi(i, j) + V_2D_axi(i, m) * sqrt_gamma(m) * V_2D_axi_inv(m, j)
+        enddo
+      enddo
+    enddo
+  else
+    H_2D_axi(:,:) = 0.d0
   endif
 
-  ! removes points shared with other acoustic elements
-  if (.not. FILTER_ALL_ACOUSTIC_ELEMENTS) then
-    do ispec_acoustic_surface = 1, nelem_acoustic_surface
-      ispec = acoustic_surface(1,ispec_acoustic_surface)
-      if (.not. ispec_is_acoustic(ispec)) cycle
+  ! tests the H_2d matrix
+  call check_h2d_matrix(H_2D, dble(xigll), dble(zigll), dble(wxgll), dble(wzgll), nc, nmax)
+  if (AXISYM) then
+    call check_h2d_matrix(H_2D_axi, dble(xiglj), dble(zigll), dble(wxglj), dble(wzgll), nc, nmax)
+  endif
 
-      ixmin = acoustic_surface(2,ispec_acoustic_surface)
-      ixmax = acoustic_surface(3,ispec_acoustic_surface)
-      izmin = acoustic_surface(4,ispec_acoustic_surface)
-      izmax = acoustic_surface(5,ispec_acoustic_surface)
+  modal_hp_matrix_ac_gravity(:,:) = real(H_2D(:,:), kind=CUSTOM_REAL)
+  modal_hp_matrix_axis_ac_gravity(:,:) = real(H_2D_axi(:,:), kind=CUSTOM_REAL)
 
-      if (ixmin == ixmax .and. izmin == izmax) cycle
+  ! determines excluded elements (non-acoustic, PML, periodic, forced, optional fluid-solid)
+  allocate(is_excluded(nspec), is_filter_element(nspec), node_in_layer(nglob), stat=ier)
+  if (ier /= 0) call stop_the_code('Error allocating modal damping selection arrays')
+  is_excluded(:) = .false.
+  is_filter_element(:) = .false.
+  node_in_layer(:) = .false.
 
-      if (izmin == izmax) then
-        ! horizontal edge
-        ! opposite edge (in contact with other acoustic element)
-        if (izmin == 1) then
-          iz_opposite = NGLLZ
-        else
-          iz_opposite = 1
+  do ispec = 1, nspec
+    if (.not. ispec_is_acoustic(ispec)) then
+      is_excluded(ispec) = .true.
+      cycle
+    endif
+    if (PML_BOUNDARY_CONDITIONS .and. ispec_is_PML(ispec)) then
+      is_excluded(ispec) = .true.
+      cycle
+    endif
+    do j = 1, NGLLZ
+      do i = 1, NGLLX
+        iglob = ibool(i, j, ispec)
+        if (this_ibool_is_a_periodic_edge(iglob)) is_excluded(ispec) = .true.
+        if (USE_ENFORCE_FIELDS) then
+          if (acoustic_iglob_is_forced(iglob)) is_excluded(ispec) = .true.
         endif
-        j = iz_opposite
-        do i = ixmin, ixmax
-          iglob = ibool(i,j,ispec)
-          ! set mass weight to zero to remove point from node list
-          filter_mass(iglob) = 0._CUSTOM_REAL
+      enddo
+    enddo
+  enddo
+
+  if (EXCLUDE_FLUID_SOLID_ELEMENTS) then
+    do inum = 1, num_fluid_solid_edges
+      ispec = fluid_solid_acoustic_ispec(inum)
+      if (ispec >= 1 .and. ispec <= nspec) is_excluded(ispec) = .true.
+    enddo
+  endif
+
+  ! layer 1
+  ! unique acoustic surface elements
+  do ispec_acoustic_surface = 1, nelem_acoustic_surface
+    ispec = acoustic_surface(1, ispec_acoustic_surface)
+    if (ispec >= 1 .and. ispec <= nspec) then
+      if (.not. is_excluded(ispec)) is_filter_element(ispec) = .true.
+    endif
+  enddo
+
+  ! layers [2 .. MODAL_FILTER_NLAYERS]
+  ! breadth-first walk over shared GLL nodes
+  if (MODAL_FILTER_NLAYERS > 1) then
+    if (NPROC > 1) then
+      allocate(node_marker_mpi(nglob), stat=ier)
+      if (ier /= 0) call stop_the_code('Error allocating node_marker_mpi')
+    endif
+
+    do ilayer = 2, MODAL_FILTER_NLAYERS
+      node_in_layer(:) = .false.
+      do ispec = 1, nspec
+        if (is_filter_element(ispec)) then
+          do j = 1, NGLLZ
+            do i = 1, NGLLX
+              node_in_layer(ibool(i, j, ispec)) = .true.
+            enddo
+          enddo
+        endif
+      enddo
+
+      if (NPROC > 1) then
+        node_marker_mpi(:) = 0._CUSTOM_REAL
+        do iglob = 1, nglob
+          if (node_in_layer(iglob)) node_marker_mpi(iglob) = 1._CUSTOM_REAL
         enddo
-      else if (ixmin == ixmax) then
-        ! vertical edge
-        ! opposite edge (in contact with other acoustic element)
-        if (ixmin == 1) then
-          ix_opposite = NGLLX
-        else
-          ix_opposite = 1
-        endif
-        i = ix_opposite
-        do j = izmin, izmax
-          iglob = ibool(i,j,ispec)
-          ! set mass weight to zero to remove point from node list
-          filter_mass(iglob) = 0._CUSTOM_REAL
+        call assemble_MPI_scalar_ac_blocking(node_marker_mpi)
+        do iglob = 1, nglob
+          if (node_marker_mpi(iglob) > 0.5_CUSTOM_REAL) node_in_layer(iglob) = .true.
         enddo
       endif
+
+      do ispec = 1, nspec
+        if (is_filter_element(ispec) .or. is_excluded(ispec)) cycle
+        has_marked_node = .false.
+        do j = 1, NGLLZ
+          do i = 1, NGLLX
+            if (node_in_layer(ibool(i, j, ispec))) then
+              has_marked_node = .true.
+              exit
+            endif
+          enddo
+          if (has_marked_node) exit
+        enddo
+        if (has_marked_node) is_filter_element(ispec) = .true.
+      enddo
     enddo
+
+    if (NPROC > 1) deallocate(node_marker_mpi)
   endif
 
-  ! assembles filter mass across MPI boundaries so shared nodes have correct global weight
-  if (NPROC > 1) then
-    call assemble_MPI_scalar_ac_blocking(filter_mass)
-  endif
-
-  ! excludes fluid-solid coupling interface nodes, periodic edges, and forced nodes
-  do inum = 1, num_fluid_solid_edges
-    ispec = fluid_solid_acoustic_ispec(inum)
-    iedge = fluid_solid_acoustic_iedge(inum)
-    do ipoin1D = 1, NGLLX
-      i = ivalue(ipoin1D,iedge)
-      j = jvalue(ipoin1D,iedge)
-      iglob = ibool(i,j,ispec)
-      filter_mass(iglob) = 0._CUSTOM_REAL
-    enddo
-  enddo
-
-  do iglob = 1, nglob
-    if (this_ibool_is_a_periodic_edge(iglob)) then
-      filter_mass(iglob) = 0._CUSTOM_REAL
-    endif
-    if (USE_ENFORCE_FIELDS) then
-      if (acoustic_iglob_is_forced(iglob)) filter_mass(iglob) = 0._CUSTOM_REAL
+  ! partitions selected elements by MPI phase: iphase=1 outer (.not. ispec_is_inner), iphase=2 inner
+  nfilter_elements_outer_ac_gravity = 0
+  nfilter_elements_inner_ac_gravity = 0
+  do ispec = 1, nspec
+    if (is_filter_element(ispec)) then
+      if (ispec_is_inner(ispec)) then
+        nfilter_elements_inner_ac_gravity = nfilter_elements_inner_ac_gravity + 1
+      else
+        nfilter_elements_outer_ac_gravity = nfilter_elements_outer_ac_gravity + 1
+      endif
     endif
   enddo
 
-  ! counts number of unique filtered nodes in this slice
-  nsurface_nodes_ac_gravity = 0
-  do iglob = 1, nglob
-    if (filter_mass(iglob) > real(TINYVAL, kind=CUSTOM_REAL)) then
-      nsurface_nodes_ac_gravity = nsurface_nodes_ac_gravity + 1
-    endif
-  enddo
+  ntotal = nfilter_elements_outer_ac_gravity + nfilter_elements_inner_ac_gravity
+  if (ntotal > 0) then
+    allocate(filter_elements_ac_gravity(ntotal), &
+             filter_elem_is_axis_ac_gravity(ntotal), &
+             filter_mass_ac_gravity(NGLLX, NGLLZ, ntotal), stat=ier)
+    if (ier /= 0) call stop_the_code('Error allocating modal damping element arrays')
 
-  ! inverts filter mass for filtered nodes
-  if (nsurface_nodes_ac_gravity > 0) then
-    allocate(surface_iglob_ac_gravity(nsurface_nodes_ac_gravity), &
-             inv_filter_mass_ac_gravity(nsurface_nodes_ac_gravity), stat=ier)
-    if (ier /= 0) call stop_the_code('Error allocating surface_iglob_ac_gravity')
-    surface_iglob_ac_gravity(:) = 0
-    inv_filter_mass_ac_gravity(:) = 0._CUSTOM_REAL
-
-    inode = 0
-    do iglob = 1, nglob
-      if (filter_mass(iglob) > real(TINYVAL, kind=CUSTOM_REAL)) then
-        inode = inode + 1
-        surface_iglob_ac_gravity(inode) = iglob
-        inv_filter_mass_ac_gravity(inode) = real(ONE / dble(filter_mass(iglob)), kind=CUSTOM_REAL)
+    i_outer = 0
+    i_inner = nfilter_elements_outer_ac_gravity
+    do ispec = 1, nspec
+      if (is_filter_element(ispec)) then
+        if (ispec_is_inner(ispec)) then
+          i_inner = i_inner + 1
+          filter_elements_ac_gravity(i_inner) = ispec
+        else
+          i_outer = i_outer + 1
+          filter_elements_ac_gravity(i_outer) = ispec
+        endif
       endif
     enddo
   else
     ! dummy allocation
-    allocate(surface_iglob_ac_gravity(1), &
-             inv_filter_mass_ac_gravity(1), stat=ier)
-    if (ier /= 0) call stop_the_code('Error allocating surface_iglob_ac_gravity')
-    surface_iglob_ac_gravity(1) = 0
-    inv_filter_mass_ac_gravity(1) = 0._CUSTOM_REAL
+    allocate(filter_elements_ac_gravity(1), &
+             filter_elem_is_axis_ac_gravity(1), &
+             filter_mass_ac_gravity(NGLLX, NGLLZ, 1), stat=ier)
+    if (ier /= 0) call stop_the_code('Error allocating dummy modal damping element arrays')
+    filter_elements_ac_gravity(1) = 0
+    filter_elem_is_axis_ac_gravity(1) = .false.
+    filter_mass_ac_gravity(:,:,1) = 0._CUSTOM_REAL
   endif
 
-  ! frees temporary arrays
-  deallocate(filter_mass)
-  deallocate(is_filter_element)
+  deallocate(is_excluded, is_filter_element, node_in_layer)
 
-  ! allocates global work array for filtering
-  allocate(modal_filter_surface_field_ac_gravity(nglob), stat=ier)
-  if (ier /= 0) call stop_the_code('Error allocating modal_filter_surface_field_ac_gravity')
-  modal_filter_surface_field_ac_gravity(:) = 0._CUSTOM_REAL
+  ! populates exact element volume lumped mass (without M_g) and computes max eigenvalue lambda_e
+  max_lambda_e_local = 0.d0
+  do ielem = 1, ntotal
+    ispec = filter_elements_ac_gravity(ielem)
+    is_axis_elem = .false.
+    if (AXISYM) then
+      if (is_on_the_axis(ispec)) is_axis_elem = .true.
+    endif
+    filter_elem_is_axis_ac_gravity(ielem) = is_axis_elem
+
+    do j = 1, NGLLZ
+      do i = 1, NGLLX
+        iglob = ibool(i, j, ispec)
+        kappal_relaxed = dble(kappastore(i, j, ispec))
+
+        if (AXISYM) then
+          if (is_axis_elem) then
+            if (i == 1) then
+              xxi = + dble(gammaz(i, j, ispec)) * dble(jacobian(i, j, ispec))
+              weight = dble(wxglj(i)) * wzgll(j) * dble(jacobian(i, j, ispec)) * xxi
+            else
+              weight = dble(wxglj(i)) * wzgll(j) * dble(jacobian(i, j, ispec)) * coord(1, iglob) / (xiglj(i) + ONE)
+            endif
+          else
+            weight = wxgll(i) * wzgll(j) * dble(jacobian(i, j, ispec)) * coord(1, iglob)
+          endif
+        else
+          weight = wxgll(i) * wzgll(j) * dble(jacobian(i, j, ispec))
+        endif
+
+        filter_mass_ac_gravity(i, j, ielem) = real(weight / kappal_relaxed, kind=CUSTOM_REAL)
+        l = i + NGLLX * (j - 1)
+        d_vec(l) = dble(filter_mass_ac_gravity(i, j, ielem))
+        if (d_vec(l) <= 0.d0) then
+          call stop_the_code('Error: non-positive element volume mass in modal damping')
+        endif
+        inv_sqrt_d(l) = 1.d0 / sqrt(d_vec(l))
+      enddo
+    enddo
+
+    ! forms symmetric matrix S_e = D^(-1/2) * H_2D^T * D * H_2D * D^(-1/2)
+    do j = 1, NGLL2
+      do i = 1, NGLL2
+        err_val = 0.d0
+        if (is_axis_elem) then
+          do l = 1, NGLL2
+            err_val = err_val + H_2D_axi(l, i) * d_vec(l) * H_2D_axi(l, j)
+          enddo
+        else
+          do l = 1, NGLL2
+            err_val = err_val + H_2D(l, i) * d_vec(l) * H_2D(l, j)
+          enddo
+        endif
+        S_mat(i, j) = inv_sqrt_d(i) * err_val * inv_sqrt_d(j)
+      enddo
+    enddo
+
+    call jacobi_max_eigenvalue(NGLL2, S_mat, lambda_e)
+    if (lambda_e > max_lambda_e_local) max_lambda_e_local = lambda_e
+  enddo
+
+  if (NPROC > 1) then
+    call max_all_all_dp(max_lambda_e_local, max_lambda_e)
+  else
+    max_lambda_e = max_lambda_e_local
+  endif
+
+  ! evaluates explicit stability bound
+  !   eta * DT * max_lambda_e < 2 * (1 - (DT / dt_critical_estimate)^2)
+  !
+  ! note: dt_suggested_glob in check_grid() uses COURANT_SUGGESTED = 0.5, so
+  !         dt_critical_estimate = 2 * dt_suggested_glob (CFL = 1.0)
+  !
+  eta_dt = MODAL_FILTER_DAMPING_RATE * DT
+  dt_critical_estimate = 2.d0 * dt_suggested_glob
+  if (max_lambda_e > 0.d0 .and. dt_critical_estimate > 0.d0) then
+    bound = 2.d0 * (1.d0 - (DT / dt_critical_estimate)**2) / max_lambda_e
+  else if (max_lambda_e > 0.d0) then
+    bound = 2.d0 / max_lambda_e
+  else
+    bound = 1.d30
+  endif
+
+  ! stats
+  call sum_all_i(ntotal,ntotal_glob)
 
   ! user output
   if (myrank == 0) then
-    write(IMAIN,*) "    modal filter alpha / exponent / Nc          = ",real(alpha, kind=CUSTOM_REAL),"/",s_exp,"/",Nc
-    write(IMAIN,*) "    modal filter weight                         = ",real(weight_flt, kind=CUSTOM_REAL)
-    write(IMAIN,*) "    number of 2D filtered elements (slice 0)    = ",nfilter_elements_ac_gravity
-    write(IMAIN,*) "    number of unique filtered nodes (slice 0)   = ",nsurface_nodes_ac_gravity
+    write(IMAIN,*) "  adding acoustic gravity modal damping"
+    write(IMAIN,*) "    layers / cutoff / damping rate (1/s)          = ", &
+                   MODAL_FILTER_NLAYERS, "/", nc, "/", MODAL_FILTER_DAMPING_RATE
+    write(IMAIN,*) "    eta * DT / max lambda_e / stability bound     = ", &
+                   eta_dt, "/", max_lambda_e, "/", bound
+    write(IMAIN,*) "    damped elements (slice 0, total / outer / inner)      = ", &
+                   ntotal, "/",nfilter_elements_outer_ac_gravity, "/", nfilter_elements_inner_ac_gravity
+    write(IMAIN,*) "    total number of damped elements                       = ",ntotal_glob
+    ! warning
+    if (eta_dt > 0.5d0 * bound) then
+      write(IMAIN,*) "    WARNING: eta * DT exceeds 50% of the explicit modal damping stability bound"
+    endif
     call flush_IMAIN()
   endif
+  call synchronize_all()
+
+  ! check if stability bound is guaranteed
+  if (myrank == 0) then
+    ! allows for 10% exceedance of estimated stability bound (by empirical tests)
+    if (MODAL_FILTER_DAMPING_RATE > 0.d0 .and. eta_dt > 1.1d0 * bound) then
+      print *,'Error: MODAL_FILTER_DAMPING_RATE ',MODAL_FILTER_DAMPING_RATE,' is too large!'
+      print *,'  eta * DT = MODAL_FILTER_DAMPING_RATE * DT = ',eta_dt, &
+              'exceeds empirical modal damping stability bound (> 1.1 * bound):',1.1d0 * bound
+      call stop_the_code('Error: MODAL_FILTER_DAMPING_RATE * DT exceeds empirical modal damping stability bound (> 1.1 * bound)')
+    endif
+  endif
+  call synchronize_all()
 
   contains
 
@@ -451,10 +539,28 @@
 
 !-------------------------------------------------------------------------
 
+  double precision function jacobi_polynomial_axi(n, x)
+
+! Jacobi polynomial P_n^(0,1)(x) using jacobf from gll_library (alphaGLJ = 0, betaGLJ = 1)
+
+  implicit none
+  integer, intent(in) :: n
+  double precision, intent(in) :: x
+  ! local parameters
+  double precision :: poly, pder, polym1, pderm1, polym2, pderm2
+
+  ! Jacobi polynomial
+  call jacobf(poly, pder, polym1, pderm1, polym2, pderm2, n, 0.d0, 1.d0, x)
+
+  jacobi_polynomial_axi = poly
+
+  end function jacobi_polynomial_axi
+
+!-------------------------------------------------------------------------
+
   subroutine invert_matrix(n, A, Ainv)
 
-! small dense matrix inversion (Gauss-Jordan with partial pivoting);
-! only used once with an NGLL x NGLL matrix, so performance is irrelevant.
+! small dense matrix inversion (Gauss-Jordan with partial pivoting)
 
   implicit none
   integer, intent(in) :: n
@@ -477,7 +583,7 @@
     do j = i + 1, n
       if (abs(M(j,i)) > abs(M(p,i))) p = j
     enddo
-    if (abs(M(p,i)) < 1.d-14) stop 'Error: singular Vandermonde matrix in modal filter'
+    if (abs(M(p,i)) < 1.d-14) stop 'Error: singular Vandermonde matrix in modal damping'
     if (p /= i) then
       rowtmp(:) = M(i,:)
       M(i,:) = M(p,:)
@@ -500,99 +606,268 @@
 
   end subroutine invert_matrix
 
+!-------------------------------------------------------------------------
+
+  subroutine jacobi_max_eigenvalue(n, A_in, lambda_max)
+
+! cyclic Jacobi eigensolver for a small symmetric n x n matrix; returns largest eigenvalue
+
+  implicit none
+  integer, intent(in) :: n
+  double precision, intent(in) :: A_in(n,n)
+  double precision, intent(out) :: lambda_max
+  ! local parameters
+  double precision :: A(n,n)
+  double precision :: app, aqq, apq, tau, t, c, s, aip, aiq, max_off
+  integer :: sweep, p, q, i
+  ! maximum sweeps over matrix (assumes n being relatively small)
+  integer, parameter :: MAX_SWEEP = 50
+
+  ! symmetric n x n matrix
+  A(:,:) = 0.5d0 * (A_in(:,:) + transpose(A_in(:,:)))
+
+  do sweep = 1, MAX_SWEEP
+    max_off = 0.d0
+    do q = 2, n
+      do p = 1, q - 1
+        if (abs(A(p,q)) > max_off) max_off = abs(A(p,q))
+      enddo
+    enddo
+    if (max_off < 1.d-14) exit
+
+    do p = 1, n - 1
+      do q = p + 1, n
+        apq = A(p,q)
+        if (abs(apq) <= 1.d-15) cycle
+
+        app = A(p,p)
+        aqq = A(q,q)
+        tau = (aqq - app) / (2.d0 * apq)
+        if (tau >= 0.d0) then
+          t = 1.d0 / (tau + sqrt(1.d0 + tau*tau))
+        else
+          t = -1.d0 / (-tau + sqrt(1.d0 + tau*tau))
+        endif
+        c = 1.d0 / sqrt(1.d0 + t*t)
+        s = t * c
+
+        A(p,p) = app - t * apq
+        A(q,q) = aqq + t * apq
+        A(p,q) = 0.d0
+        A(q,p) = 0.d0
+
+        do i = 1, n
+          if (i /= p .and. i /= q) then
+            aip = A(i,p)
+            aiq = A(i,q)
+            A(i,p) = c * aip - s * aiq
+            A(p,i) = A(i,p)
+            A(i,q) = s * aip + c * aiq
+            A(q,i) = A(i,q)
+          endif
+        enddo
+      enddo
+    enddo
+  enddo
+
+  lambda_max = A(1,1)
+  do i = 2, n
+    if (A(i,i) > lambda_max) lambda_max = A(i,i)
+  enddo
+
+  end subroutine jacobi_max_eigenvalue
+
+!-------------------------------------------------------------------------
+
+  subroutine check_h2d_matrix(H_test, xi_pts, zi_pts, wx_pts, wz_pts, nc_test, nmax_test)
+
+! verifies constant/low-order annihilation, idempotence (for Nc = N - 1), and GLL/GLJ-weight eigenvalue
+
+  implicit none
+  double precision, intent(in) :: H_test(NGLL2,NGLL2)
+  double precision, intent(in) :: xi_pts(NGLLX), zi_pts(NGLLZ)
+  double precision, intent(in) :: wx_pts(NGLLX), wz_pts(NGLLZ)
+  integer, intent(in) :: nc_test, nmax_test
+
+  integer :: a, b, i_loc, j_loc, l_loc
+  double precision :: err_max, lam_unit
+  double precision, dimension(NGLL2) :: w_loc, inv_sqrt_w
+  double precision, dimension(NGLL2,NGLL2) :: S_test
+
+  ! check 1: constant vector annihilation: ||H_2D * 1||_inf < 1e-12
+  vec_in(:) = 1.d0
+  vec_out(:) = matmul(H_test, vec_in)
+  if (maxval(abs(vec_out)) > 1.d-12) then
+    call stop_the_code('Error: H_2D failed constant-mode annihilation self-test')
+  endif
+
+  ! check 2: low-order monomial annihilation: xi^a * zeta^b for max(a,b) <= Nc
+  do b = 0, NGLLZ - 1
+    do a = 0, NGLLX - 1
+      if (max(a, b) <= nc_test) then
+        do j_loc = 1, NGLLZ
+          do i_loc = 1, NGLLX
+            l_loc = i_loc + NGLLX * (j_loc - 1)
+            vec_in(l_loc) = (xi_pts(i_loc)**a) * (zi_pts(j_loc)**b)
+          enddo
+        enddo
+        vec_out(:) = matmul(H_test, vec_in)
+        if (maxval(abs(vec_out)) > 1.d-12) then
+          call stop_the_code('Error: H_2D failed low-order polynomial annihilation self-test')
+        endif
+      endif
+    enddo
+  enddo
+
+  ! check 3: idempotence when Nc = Nmax - 1 (single high-pass step)
+  if (nc_test == nmax_test - 1) then
+    H_sq(:,:) = matmul(H_test, H_test)
+    err_max = maxval(abs(H_sq - H_test))
+    if (err_max > 1.d-12) then
+      call stop_the_code('Error: H_2D failed idempotence self-test')
+    endif
+  endif
+
+  ! check 4: undeformed quadrature-weight eigenvalue lambda_e = 1.0
+  do j_loc = 1, NGLLZ
+    do i_loc = 1, NGLLX
+      l_loc = i_loc + NGLLX * (j_loc - 1)
+      w_loc(l_loc) = wx_pts(i_loc) * wz_pts(j_loc)
+      inv_sqrt_w(l_loc) = 1.d0 / sqrt(w_loc(l_loc))
+    enddo
+  enddo
+  do j_loc = 1, NGLL2
+    do i_loc = 1, NGLL2
+      err_max = 0.d0
+      do l_loc = 1, NGLL2
+        err_max = err_max + H_test(l_loc, i_loc) * w_loc(l_loc) * H_test(l_loc, j_loc)
+      enddo
+      S_test(i_loc, j_loc) = inv_sqrt_w(i_loc) * err_max * inv_sqrt_w(j_loc)
+    enddo
+  enddo
+
+  call jacobi_max_eigenvalue(NGLL2, S_test, lam_unit)
+
+  if (abs(lam_unit - 1.d0) > 1.d-12) then
+    call stop_the_code('Error: H_2D failed unit-weight eigenvalue self-test')
+  endif
+
+  end subroutine check_h2d_matrix
+
   end subroutine init_acoustic_gravity_modal_filter
 
 !
 !-------------------------------------------------------------------------------------------------
 !
 
-  subroutine filter_acoustic_gravity_free_surface(field)
+  subroutine add_acoustic_gravity_modal_damping(potential_dot, potential_dot_dot, iphase)
 
-! applies 2D mass-weighted modal filter
-! to stabilize high-frequency oscillations on acoustic gravity free surface elements
+! adds symmetric positive semi-definite 2D Galerkin modal damping force
+!   f_e = -eta * H_2D^T * diag(m_e) * H_2D * v_e
+! to potential_dot_dot (before MPI assembly)
 
   use constants, only: CUSTOM_REAL,NGLLX,NGLLZ,ZERO
-  use specfem_par, only: nglob,NPROC,ibool,wxgll,wzgll,jacobian, &
-                         modal_filter_matrix_ac_gravity, &
-                         nfilter_elements_ac_gravity,filter_elements_ac_gravity, &
-                         nsurface_nodes_ac_gravity,surface_iglob_ac_gravity, &
-                         inv_filter_mass_ac_gravity, &
-                         modal_filter_surface_field_ac_gravity
-  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER
+  use specfem_par, only: nglob_acoustic,ibool, &
+                         modal_hp_matrix_ac_gravity,modal_hp_matrix_axis_ac_gravity, &
+                         nfilter_elements_outer_ac_gravity,nfilter_elements_inner_ac_gravity, &
+                         filter_elements_ac_gravity,filter_elem_is_axis_ac_gravity, &
+                         filter_mass_ac_gravity
+  use shared_parameters, only: GRAVITY,GRAVITY_MODAL_FILTER,MODAL_FILTER_DAMPING_RATE
 
   implicit none
 
-  real(kind=CUSTOM_REAL), dimension(nglob), intent(inout) :: field
+  real(kind=CUSTOM_REAL), dimension(nglob_acoustic), intent(in)    :: potential_dot
+  real(kind=CUSTOM_REAL), dimension(nglob_acoustic), intent(inout) :: potential_dot_dot
+  integer, intent(in)                                              :: iphase
 
   ! local parameters
-  integer :: ielem,ispec,i,j,k,m,iglob,inode
-  real(kind=CUSTOM_REAL), dimension(NGLLX,NGLLZ) :: u_loc,w_tmp,u_filt
-  real(kind=CUSTOM_REAL) :: val
+  integer, parameter :: NGLL2 = NGLLX * NGLLZ
+  integer :: ielem_start,ielem_end,ielem,ispec,i,j,k,l,iglob
+  real(kind=CUSTOM_REAL), dimension(NGLL2) :: v_loc,q_loc
+  real(kind=CUSTOM_REAL) :: eta_cr,val
+  logical :: use_axis
 
   ! checks if anything to do
   if (.not. GRAVITY) return
   if (.not. GRAVITY_MODAL_FILTER) return
+  if (MODAL_FILTER_DAMPING_RATE <= 0.0d0) return
 
-  ! clear filter array
-  modal_filter_surface_field_ac_gravity(:) = 0._CUSTOM_REAL
+  if (iphase == 1) then
+    ielem_start = 1
+    ielem_end = nfilter_elements_outer_ac_gravity
+  else
+    ielem_start = nfilter_elements_outer_ac_gravity + 1
+    ielem_end = nfilter_elements_outer_ac_gravity + nfilter_elements_inner_ac_gravity
+  endif
 
-  ! loops over acoustic surface elements to apply 2D modal filter and accumulate mass-weighted contributions
-  if (nfilter_elements_ac_gravity > 0) then
+  if (ielem_end < ielem_start) return
 
-    do ielem = 1, nfilter_elements_ac_gravity
-      ispec = filter_elements_ac_gravity(ielem)
+  ! damping rate factor
+  eta_cr = real(MODAL_FILTER_DAMPING_RATE, kind=CUSTOM_REAL)
 
-      ! extracts 2D element field
-      do j = 1, NGLLZ
-        do i = 1, NGLLX
-          iglob = ibool(i,j,ispec)
-          u_loc(i,j) = field(iglob)
-        enddo
-      enddo
+  do ielem = ielem_start, ielem_end
+    ispec = filter_elements_ac_gravity(ielem)
+    use_axis = filter_elem_is_axis_ac_gravity(ielem)
 
-      ! applies 2D tensor-product modal filter: u_filt = f * u * f^t
-      ! step 1: filter along x (rows): w(i,j) = sum_k f(i,k) * u(k,j)
-      do j = 1, NGLLZ
-        do i = 1, NGLLX
-          val = ZERO
-          do k = 1, NGLLX
-            val = val + modal_filter_matrix_ac_gravity(i,k) * u_loc(k,j)
-          enddo
-          w_tmp(i,j) = val
-        enddo
-      enddo
-
-      ! step 2: filter along z (columns): u_filt(i,j) = sum_m w(i,m) * f(j,m)
-      do j = 1, NGLLZ
-        do i = 1, NGLLX
-          val = ZERO
-          do m = 1, NGLLZ
-            val = val + w_tmp(i,m) * modal_filter_matrix_ac_gravity(j,m)
-          enddo
-          u_filt(i,j) = val
-        enddo
-      enddo
-
-      ! accumulates mass-weighted filtered contributions into global work array
-      do j = 1, NGLLZ
-        do i = 1, NGLLX
-          iglob = ibool(i,j,ispec)
-          modal_filter_surface_field_ac_gravity(iglob) = modal_filter_surface_field_ac_gravity(iglob) + &
-            wxgll(i) * wzgll(j) * jacobian(i,j,ispec) * u_filt(i,j)
-        enddo
+    ! gather local velocity potential
+    do j = 1, NGLLZ
+      do i = 1, NGLLX
+        l = i + NGLLX * (j - 1)
+        v_loc(l) = potential_dot(ibool(i, j, ispec))
       enddo
     enddo
-  endif
 
-  ! assembles filtered contributions across MPI partition boundaries
-  if (NPROC > 1) then
-    call assemble_MPI_scalar_ac_blocking(modal_filter_surface_field_ac_gravity)
-  endif
+    ! q = diag(m_e) * H_2D * v_loc
+    if (use_axis) then
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          l = i + NGLLX * (j - 1)
+          val = ZERO
+          do k = 1, NGLL2
+            val = val + modal_hp_matrix_axis_ac_gravity(l, k) * v_loc(k)
+          enddo
+          q_loc(l) = filter_mass_ac_gravity(i, j, ielem) * val
+        enddo
+      enddo
+    else
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          l = i + NGLLX * (j - 1)
+          val = ZERO
+          do k = 1, NGLL2
+            val = val + modal_hp_matrix_ac_gravity(l, k) * v_loc(k)
+          enddo
+          q_loc(l) = filter_mass_ac_gravity(i, j, ielem) * val
+        enddo
+      enddo
+    endif
 
-  ! normalizes by global filter mass for included nodes
-  do inode = 1, nsurface_nodes_ac_gravity
-    iglob = surface_iglob_ac_gravity(inode)
-    field(iglob) = modal_filter_surface_field_ac_gravity(iglob) * inv_filter_mass_ac_gravity(inode)
+    ! adds damping force f = -eta * H_2D^T * q to potential_dot_dot
+    if (use_axis) then
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          k = i + NGLLX * (j - 1)
+          val = ZERO
+          do l = 1, NGLL2
+            val = val + modal_hp_matrix_axis_ac_gravity(l, k) * q_loc(l)
+          enddo
+          iglob = ibool(i, j, ispec)
+          potential_dot_dot(iglob) = potential_dot_dot(iglob) - eta_cr * val
+        enddo
+      enddo
+    else
+      do j = 1, NGLLZ
+        do i = 1, NGLLX
+          k = i + NGLLX * (j - 1)
+          val = ZERO
+          do l = 1, NGLL2
+            val = val + modal_hp_matrix_ac_gravity(l, k) * q_loc(l)
+          enddo
+          iglob = ibool(i, j, ispec)
+          potential_dot_dot(iglob) = potential_dot_dot(iglob) - eta_cr * val
+        enddo
+      enddo
+    endif
   enddo
 
-  end subroutine filter_acoustic_gravity_free_surface
+  end subroutine add_acoustic_gravity_modal_damping

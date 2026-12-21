@@ -124,10 +124,15 @@
     call bcast_all_singlel(UNDO_ATTENUATION_AND_OR_PML)
     call bcast_all_singlei(NT_DUMP_ATTENUATION)
 
+    ! gravity
     call bcast_all_singlel(GRAVITY)
     call bcast_all_singledp(GRAVITY_CONST)
+
+    ! modal filter
     call bcast_all_singlel(GRAVITY_MODAL_FILTER)
-    call bcast_all_singledp(GRAVITY_MODAL_FILTER_WEIGHT)
+    call bcast_all_singledp(MODAL_FILTER_DAMPING_RATE)
+    call bcast_all_singlei(MODAL_FILTER_NLAYERS)
+    call bcast_all_singlei(MODAL_FILTER_CUTOFF)
 
     ! sources
     call bcast_all_singlei(NSOURCES)
@@ -332,7 +337,7 @@
 
 ! reads only parameters without receiver-line section and material tables
 
-  use constants, only: IMAIN,myrank,USE_FIXED_ATTENUATION_ABSORPTION_BAND
+  use constants, only: IMAIN,NGLLX,NGLLZ,myrank,USE_FIXED_ATTENUATION_ABSORPTION_BAND
   use shared_parameters
 
   implicit none
@@ -454,16 +459,43 @@
       ! couldn't find entry
       GRAVITY_CONST = STANDARD_GRAVITY          ! default gravitational acceleration
     endif
+
     ! checks if modal filtering on acoustic free surface is specified
     call read_value_logical_p(GRAVITY_MODAL_FILTER, 'GRAVITY_MODAL_FILTER')
     if (err_occurred() /= 0) then
       ! couldn't find entry
       GRAVITY_MODAL_FILTER = .false.
     endif
-    call read_value_double_precision_p(GRAVITY_MODAL_FILTER_WEIGHT, 'GRAVITY_MODAL_FILTER_WEIGHT')
+    ! checks input
+    if (GRAVITY_MODAL_FILTER .and. SIMULATION_TYPE /= 1) then
+      call stop_the_code('Error: GRAVITY_MODAL_FILTER = .true. is currently supported only for SIMULATION_TYPE = 1 (forward runs)')
+    endif
+
+    call read_value_double_precision_p(MODAL_FILTER_DAMPING_RATE, 'MODAL_FILTER_DAMPING_RATE')
     if (err_occurred() /= 0) then
-      ! couldn't find entry
-      GRAVITY_MODAL_FILTER_WEIGHT = 1.0d0
+      MODAL_FILTER_DAMPING_RATE = 0.0d0
+    endif
+    ! checks input
+    if (MODAL_FILTER_DAMPING_RATE < 0.0d0) then
+      call stop_the_code('Error: MODAL_FILTER_DAMPING_RATE must be >= 0.0')
+    endif
+
+    call read_value_integer_p(MODAL_FILTER_NLAYERS, 'MODAL_FILTER_NLAYERS')
+    if (err_occurred() /= 0) then
+      MODAL_FILTER_NLAYERS = 1
+    endif
+    ! checks input
+    if (MODAL_FILTER_NLAYERS < 1) then
+      call stop_the_code('Error: MODAL_FILTER_NLAYERS must be >= 1')
+    endif
+
+    call read_value_integer_p(MODAL_FILTER_CUTOFF, 'MODAL_FILTER_CUTOFF')
+    if (err_occurred() /= 0) then
+      MODAL_FILTER_CUTOFF = -1
+    endif
+    if (MODAL_FILTER_CUTOFF /= -1 .and. &
+        (MODAL_FILTER_CUTOFF < 0 .or. MODAL_FILTER_CUTOFF >= max(NGLLX, NGLLZ) - 1)) then
+      call stop_the_code('Error: MODAL_FILTER_CUTOFF must be -1 (default N-1) or in [0, N-1]')
     endif
   endif
 

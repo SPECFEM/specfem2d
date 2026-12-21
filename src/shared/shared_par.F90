@@ -173,7 +173,9 @@ module shared_input_parameters
 
   ! modal filter for acoustic gravity free surface
   logical :: GRAVITY_MODAL_FILTER = .false.
-  double precision :: GRAVITY_MODAL_FILTER_WEIGHT = 1.0d0
+  double precision :: MODAL_FILTER_DAMPING_RATE = 0.0d0   ! eta (1/s)
+  integer :: MODAL_FILTER_NLAYERS = 1                     ! number of damped surface element layers
+  integer :: MODAL_FILTER_CUTOFF = -1                     ! N_c for 2D box profile (-1 => N - 1)
 
   !#-----------------------------------------------------------------------------
   !#

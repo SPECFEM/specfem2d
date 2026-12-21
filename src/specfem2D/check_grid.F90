@@ -77,7 +77,7 @@
                        lambdaEmin_glob,lambdaEmax_glob
 
   double precision :: pmax_glob,pmax,p_elem
-  double precision :: dt_suggested,dt_suggested_glob,dt_elem
+  double precision :: dt_suggested,dt_elem
   double precision :: avg_distance,vel_min,vel_max
 
   integer :: i,j,ispec,ier
