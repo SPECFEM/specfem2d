@@ -644,7 +644,7 @@
          'Characteristic freq =',1pe15.8)
 
 1000 format(//5x,'----------------------------------------------------',/5x, &
-       '-- Material described by external tomography file --',/5x, &
+       '-- Tomography material (when MODEL is default)    --',/5x, &
        '----------------------------------------------------',/5x, &
        'Material set number. . . . . . . . (jmat) =',i6,/5x)
 

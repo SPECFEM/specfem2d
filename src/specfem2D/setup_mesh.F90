@@ -600,10 +600,15 @@
   ! collects total number
   call sum_all_i(nspec,nspec_all)
 
-  ! The following line is important. For external model defined from tomography file ; material line in Par_file like that:
-  ! model_number -1 0 0 A 0 0 0 0 0 0 0 0 0 0
-  ! because in that case MODEL = "default" but nspec_ext = nspec
-  if (tomo_material > 0) MODEL = 'tomo'
+  ! A tomography material selects the tomography reader only for the default
+  ! model. Explicit models supply their own properties, e.g. during inversion.
+  if (tomo_material > 0) then
+    if (trim(MODEL) == 'default') then
+      MODEL = 'tomo'
+    else if (trim(MODEL) /= 'tomo' .and. myrank == 0) then
+      write(IMAIN,*) 'Warning: explicit MODEL = ',trim(MODEL),' takes precedence over TOMOGRAPHY_FILE'
+    endif
+  endif
 
   ! user output
   if (myrank == 0) then

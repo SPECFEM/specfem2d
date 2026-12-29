@@ -90,7 +90,9 @@ Thus, to create acoustic (fluid) regions, just set the S wave speed to zero and 
 
 \item[IV:] To impose a tomographic model on a given region, use (IV).  For now, we only allow for a single tomography file and region.
 Note that the \texttt{model\_number} must be strictly positive, but the following domain number must be negative (-1) for tomographic models.
-The values for density (rho) and Vp are ignored, however the value for Vs, i.e., \texttt{A}, must be either zero (0.0) to be recognized as an acoustic region or a positive non-zero value (e.g., 1.0) for an elastic region. The tomographic model values are overimposed on this region, and defined in the file specified by the parameter \texttt{TOMOGRAPHY\_FILE}.
+The values for density (rho) and Vp are ignored, however the value for Vs, i.e., \texttt{A}, must be either zero (0.0) to be recognized as an acoustic region or a positive non-zero value (e.g., 1.0) for an elastic region. With \texttt{MODEL = default}, the solver reads this region from \texttt{TOMOGRAPHY\_FILE}.
+An explicit model selection such as \texttt{MODEL = ascii} or \texttt{MODEL = binary} takes precedence over the tomography material.
+This allows an inversion to reuse the mesh with updated material properties.
 \end{description}
 
 When viscoelasticity is turned on, the \texttt{Vp} and \texttt{Vs} values that are read here are the UNRELAXED ones i.e. the values at infinite frequency
