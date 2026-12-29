@@ -42,7 +42,9 @@ burst_band_width                = 0.             # Only for option 9 : band widt
 f0                              = 10.0           # dominant source frequency (Hz) if not Dirac or Heaviside
 tshift                          = 0.0            # time shift when multi sources (if one source, must be zero)
 ## Force source
-# angle of the source (for a force only); for a plane wave, this is the incidence angle; for moment tensor sources this is unused
+# Elastic force (source_type = 1), in degrees clockwise from +z, unless force_normal_to_surface is enabled.
+# P-SV: 0 points along +z, 90 along +x, 180 along -z. SH: the force acts along y regardless of angle.
+# For an initial plane wave this is the incidence angle. Moment tensor sources ignore this setting.
 anglesource                     = 0.
 ## Moment tensor
 # The components of a moment tensor source must be given in N.m, not in dyne.cm as in the DATA/CMTSOLUTION source file of the 3D version of the code.
