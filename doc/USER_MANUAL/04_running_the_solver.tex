@@ -215,8 +215,19 @@ The time shift parameter would simply apply
 an overall time shift to the synthetics (according to the time shift of the first source), something that can be done
 in the post-processing. This time shift parameter can be non-zero when using multiple sources.
 
-\item[{\texttt{anglesource}}] angle of the source (for a force only) given in degrees, measured clockwise from the vertical;
-for a plane wave, this is the incidence angle. For moment tensor sources this parameter is unused.
+\item[{\texttt{anglesource}}] For an elastic force (\texttt{source\_type = 1}) in P-SV,
+the angle $\theta$ is measured in degrees clockwise from positive $z$.
+The solver adds the force to the equations of motion with weights
+$(\sin\theta,\cos\theta)$ for $(x,z)$, respectively.
+Thus $0^\circ$ gives a force along $+z$, $90^\circ$ along $+x$ and $180^\circ$ along $-z$.
+Enabling \texttt{force\_normal\_to\_surface} sets the direction from the surface normal instead.
+In SH, the force acts along the out-of-plane $y$ axis independently of this angle.
+
+The source time function (e.g., a Ricker wavelet) specifies how the force varies with time.
+A localized force radiates in multiple directions. Both P and SV arrivals can contribute to
+either recorded component in P-SV, depending on the medium and source--receiver geometry.
+
+For an initial plane wave this parameter gives the incidence angle. Moment tensor sources ignore it.
 
 \item[{\texttt{Mxx}},{\texttt{Mzz}},{\texttt{Mxz}}] Moment tensor components (valid only for moment tensor sources, \texttt{source\_type = 2}).
 Note that the units for the components of a moment tensor source are different in SPECFEM2D and in SPECFEM3D:
