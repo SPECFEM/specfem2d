@@ -69,7 +69,8 @@ MODEL                           = default
 SAVE_MODEL                      = default
 
 # external tomography file
-# (used for tomography materials with negative material ids and/or MODEL==tomo settings)
+# Used for a material with domain code -1 when MODEL = default.
+# An explicit model (e.g. ascii or binary) takes precedence over this file.
 TOMOGRAPHY_FILE                 = dummy
 
 #-----------------------------------------------------------

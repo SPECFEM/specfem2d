@@ -435,7 +435,7 @@
       write(IMAIN,*) 'Qs11(e0), Qs33(e0)          = ',Qs11_read(i),Qs33_read(i)
       write(IMAIN,*) 'Material is electromagnetic'
     else if (icodemat(i) <= 0) then
-      write(IMAIN,*) 'Material #',i,' will be read in an external tomography file (TOMOGRAPHY_FILE in Par_file)'
+      write(IMAIN,*) 'Material #',i,' uses TOMOGRAPHY_FILE if MODEL is default'
     else
       call stop_the_code('Unknown material code')
     endif
