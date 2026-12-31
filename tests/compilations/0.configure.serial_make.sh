@@ -62,3 +62,9 @@ fi
 echo "" >> $testdir/results.log
 echo "successful compilation" >> $testdir/results.log
 
+# Check both MODEL choices before the next build replaces the serial binaries.
+echo "checking serial model selection" >> "$testdir/results.log"
+if ! python3 -I "$srcdir/tests/check_model_selection.py" "$testdir/bin" >> "$testdir/results.log" 2>&1; then
+  echo "serial model selection failed" >> "$testdir/results.log"
+  exit 1
+fi
